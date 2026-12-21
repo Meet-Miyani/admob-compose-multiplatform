@@ -1406,8 +1406,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
         ) {
             val effects = lock.withLock {
                 val effects = Effects()
-                // A slot whose load was cancelled under it may still be wanted: a Google-only load
-                // covers several slots, and each must not lose its ad through no fault of its own.
+                // A slot whose load was cancelled under it may still be wanted, above all a sibling in
+                // a multi-slot Google-only load, which must not lose its ad through no fault of its own.
                 // Marking them Deferred and stopping there left them Empty until something external
                 // re-drove demand (updateWindow / setMounted / expireSlot) — and since a deferred
                 // slot holds no record, the TTL sweep never touches it, so an unchanged viewport

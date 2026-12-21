@@ -184,12 +184,14 @@ With `Sequential` batching, the default:
 - **A failure belongs to one slot.** A no-fill or an error marks only the slot that was requested.
   Every other waiting slot still gets its own request, so a window of N empty slots can send up to
   N requests. A shallower `prefetchAhead` sends fewer.
-- **Slots behind the viewport are not loaded.** They keep an ad they already have. One that never
-  got an ad is requested when it comes back to the visible or prefetch band.
+- **Slots behind the viewport are not requested.** They keep an ad they already have. One that
+  never got an ad is requested when it comes back to the visible or prefetch band. A request
+  already sent for a slot still completes for it.
 - A failed slot is not requested again while it stays in the window.
-- Every request and every unshown ad is reported; see Telemetry below.
+- Requests and unshown ads are reported; see Telemetry below.
 
-A `GoogleOnly` placement still requests up to five slots with one multi-ad request.
+A `GoogleOnly` placement still requests up to five slots with one multi-ad request. It also skips
+slots behind the viewport.
 
 ## Reusing unshown ads
 
