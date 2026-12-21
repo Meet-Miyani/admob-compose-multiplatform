@@ -32,8 +32,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
-/** Native requests and discarded ads on [AdLoadTelemetry]. Every window holds one slot. */
+/** Native requests and discarded ads on [AdLoadTelemetry]. Single-slot windows except where the case needs more. */
 class NativeLoadTelemetryTest {
     private val dispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -189,6 +190,44 @@ class NativeLoadTelemetryTest {
         assertEquals(AdRequestOutcome.Discarded, finished.single().outcome)
         assertEquals(NativeAdDiscardReason.NotWantedOnArrival, discarded.single().reason)
         assertEquals(listOf(FakeAd(1)), platform.destroyed)
+    }
+
+    @Test
+    fun `a load cancelled before it starts reports no request`() = runTest(dispatcher) {
+        val coordinator = coordinator(platform { yield(); filled(FakeAd(1)) })
+
+        coordinator.show("a")
+        coordinator.show() // same frame: the load job has not been dispatched
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), signals)
+    }
+
+    @Test
+    fun `a late arrival with no room for a spare reports Discarded`() = runTest(dispatcher) {
+        var calls = 0
+        val gate = CompletableDeferred<Unit>()
+        val coordinator = coordinator(
+            platform {
+                if (++calls > 1) gate.await()
+                filled(FakeAd(calls))
+            },
+            reuse = true,
+            memoryPolicy = NativeAdMemoryPolicy(softLimit = 1, hardLimit = 2),
+        )
+        coordinator.session("other")
+        coordinator.updateWindow("other", NativeAdWindow(visible = listOf(NativeAdSlot("o", placement))))
+        advanceUntilIdle()
+        signals.clear()
+
+        coordinator.show("a")
+        runCurrent()
+        coordinator.show()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(AdRequestOutcome.Discarded, finished.single().outcome)
+        assertEquals(NativeAdDiscardReason.NotWantedOnArrival, discarded.single().reason)
     }
 
     @Test

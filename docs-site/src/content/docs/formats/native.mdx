@@ -267,8 +267,8 @@ adManager.loadTelemetry.collect { signal ->
   slot was on screen at the time its load was queued and false for a prefetch.
 - `NativeAdDiscarded` reports a loaded ad destroyed without an impression, click or paid event, at
   most once per ad, with a `NativeAdDiscardReason` such as `SlotLeft`, `Expired` or
-  `NotWantedOnArrival`. Ads the platform layer destroys itself when a load for several ads is
-  cancelled or times out part-way are not reported.
+  `NotWantedOnArrival`. Ads the platform layer destroys itself because the load was cancelled or
+  timed out before it could hand them over are not reported.
 - A slot that takes a kept ad, or waits for consent, reports nothing, because nothing was requested.
 
 ## Layout DSL and media

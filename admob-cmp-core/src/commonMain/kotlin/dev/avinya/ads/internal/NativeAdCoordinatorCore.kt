@@ -31,6 +31,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
@@ -1177,8 +1179,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
                     // platform objects, so an undestroyed batch is a pure leak that also keeps
                     // its ads registered in the platform's placement map.
                     undelivered.take()?.ads?.forEach { ad ->
-                        telemetry.emit(discardedOnArrival(placement, ad, clock()))
+                        val report = discardedOnArrival(placement, ad, clock())
                         platform.destroy(ad)
+                        telemetry.emit(report)
                     }
                     // Still open only for a call that answered with ads none of which were kept.
                     request?.finish(AdRequestOutcome.Discarded)?.let(telemetry.emit)
@@ -1254,27 +1257,32 @@ internal class NativeAdCoordinatorCore<A : Any>(
          * were kept is only known once the caller has tried to admit them.
          */
         private suspend fun requestAds(
-            request: RequestTracker,
+            request: RequestTracker?,
             load: suspend () -> AdAttemptResult<NativeAdPlatformBatch<A>>,
         ): AdAttemptResult<NativeAdPlatformBatch<A>> {
             val answer = try {
                 load()
             } catch (timeout: TimeoutCancellationException) {
-                request.finish(AdRequestOutcome.TimedOut)?.let(telemetry.emit)
+                request?.finish(AdRequestOutcome.TimedOut)?.let(telemetry.emit)
                 throw timeout
             } catch (cancelled: CancellationException) {
-                request.finish(AdRequestOutcome.Cancelled)?.let(telemetry.emit)
+                request?.finish(AdRequestOutcome.Cancelled)?.let(telemetry.emit)
                 throw cancelled
             } catch (failure: Throwable) {
                 AdAttemptResult.Failure(AdError.message(failure.message ?: "Native ad platform load failed unexpectedly."))
             }
             if (answer is AdAttemptResult.Failure) {
-                request.finish(AdRequestOutcome.Failed(answer.error))?.let(telemetry.emit)
+                request?.finish(AdRequestOutcome.Failed(answer.error))?.let(telemetry.emit)
             }
             return answer
         }
 
-        private fun startRequest(entry: SlotDemandEntry, sessionKey: String, attempt: Int): RequestTracker {
+        /**
+         * Null when the job is already cancelled: the platform call throws before it sends anything.
+         * That happens when a slot leaves before this load's first dispatch.
+         */
+        private suspend fun startRequest(entry: SlotDemandEntry, sessionKey: String, attempt: Int): RequestTracker? {
+            if (!currentCoroutineContext().isActive) return null
             val requestId = telemetry.nextRequestId()
             val origin = AdLoadOrigin.NativeSlot(sessionKey, entry.demandClass == NativeAdDemandClass.Visible)
             telemetry.emit(AdLoadTelemetry.RequestStarted(placementId, AdFormat.Native, requestId, origin, attempt))

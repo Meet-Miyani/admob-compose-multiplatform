@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.asSharedFlow
  * interstitial and app open) and native ads, plus the loaded ads that were never shown.
  *
  * [AdEvent] reports what happened to an ad. This reports what the SDK asked the ad network for:
- * every request it sent to the Google Mobile Ads SDK, with how long it took and how it ended, and
- * every loaded ad that was destroyed without being shown ([CachedAdExpired] for full-screen
- * formats, [NativeAdDiscarded] for native). Ad networks count such an ad as filled, so these lower
- * the show rate without any other trace.
+ * every request it sent to the Google Mobile Ads SDK, with how long it took and how it ended,
+ * every cached full-screen ad that expired without being shown ([CachedAdExpired]), and every
+ * native ad destroyed unshown ([NativeAdDiscarded]). Ad networks count such an ad as filled, so
+ * these lower the show rate without any other trace.
  *
  * Native loads report [RequestStarted] and [RequestFinished] with `format = AdFormat.Native`, one
  * pair per call to the platform layer. For a `Sequential` placement, a call for one ad is one
@@ -84,8 +84,8 @@ public sealed interface AdLoadTelemetry {
      * event. At most once per ad.
      *
      * For an ad destroyed as it arrived, [loadedAt] and [discardedAt] are both the moment it was
-     * destroyed. Not reported: ads the platform layer destroys itself when a load for several ads
-     * is cancelled or times out part-way.
+     * destroyed. Not reported: ads the platform layer destroys itself because the load was
+     * cancelled or timed out before it could hand them over.
      */
     public data class NativeAdDiscarded(
         override val placementId: String,
@@ -124,7 +124,7 @@ public enum class NativeAdDiscardReason {
     /** `NativeAdManager.clear()`, a consent or request-configuration purge, or reuse turned off. */
     Cleared,
 
-    /** It arrived when no slot could take it, and was never given to one. */
+    /** It arrived but could not be given to a slot or kept as a spare. */
     NotWantedOnArrival,
 }
 
