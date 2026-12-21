@@ -366,6 +366,10 @@ public interface NativeAdManager {
      * request configuration change that affects which ads are served, [clear], and turning this
      * off destroy them.
      *
+     * This setting governs keeping an ad when nobody is waiting for it. An ad arriving for a slot
+     * that no longer wants it (gone, or behind the viewport) is given to a waiting slot of an equal
+     * placement whether or not this is on.
+     *
      * With this on, a slot can become Ready without passing through Loading, and there are fewer
      * ad requests and load events. It can be set before initialization; the value applies once
      * native ads start. The default implementation, used by custom implementations of this

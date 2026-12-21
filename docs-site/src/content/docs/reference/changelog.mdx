@@ -47,12 +47,13 @@ yet; the current release is still 2.8.0.
 
 ### Behaviour changes
 
-The first three apply to `Sequential` native placements, the default; a `GoogleOnly` load is still one multi-ad request for up to five slots. The last applies to both.
+All but the fourth apply only to `Sequential` native placements, the default; a `GoogleOnly` load is still one multi-ad request for up to five slots. The fourth applies to both.
 
 - **Each slot's ad is requested and delivered on its own**, the slot on screen first. Before, one window update's slots loaded together and the first ad waited for the last.
 - **A failed request fails one slot.** `AdEvent.LoadFailed` is reported once per failed request, no longer also for slots that had no request. Failure counts are therefore not comparable with 2.8.0.
 - **Every slot in a window gets its own request**, so a window of N empty slots can send up to N requests where 2.8.0 stopped at the first failure. Prefetch depth (`NativeAdSessionPolicy.prefetchAhead`) controls how many.
-- **No new requests for slots behind the viewport.** They keep an ad they already hold, and are requested when they come back ahead. A request already sent for a slot still completes for it.
+- **No new requests for slots behind the viewport.** They keep an ad they already hold, and are requested when they come back ahead.
+- **An arriving ad goes to the slot most likely to show it.** If the slot it was requested for has left the window or is behind the viewport, the most urgent waiting slot with an equal `AdPlacement` takes it, whether or not `reuseUnshownAds` is on. A request is therefore no longer cancelled while such a slot waits.
 
 ## 2.8.0
 

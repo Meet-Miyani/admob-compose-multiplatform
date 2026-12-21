@@ -7,7 +7,6 @@ import dev.avinya.ads.AdError
 import dev.avinya.ads.AdErrorCode
 import dev.avinya.ads.AdEvent
 import dev.avinya.ads.AdFormat
-import dev.avinya.ads.AdLoadOrigin
 import dev.avinya.ads.AdLoadTelemetry
 import dev.avinya.ads.AdLogger
 import dev.avinya.ads.AdPlacement
@@ -30,15 +29,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -758,6 +753,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
         mutation.reclassifications.forEach { governor.reclassify(it.recordId, it.priority) }
         mutation.retireRecordIds.forEach { retireLocked(it, effects, reason, poolable) }
         submitDemand(holder, mutation, effects)
+        // After the demand, so a slot this same mutation asked for counts as waiting.
+        if (mutation.invalidateLoads.isNotEmpty()) schedulers.values.forEach { it.cancelUnwantedLoadLocked(effects) }
     }
 
     private fun submitDemand(holder: SessionHolder, demand: NativeAdSessionMutation, effects: Effects) {
@@ -961,11 +958,17 @@ internal class NativeAdCoordinatorCore<A : Any>(
         // cleanupSchedulersLocked; this scheduler then looks idle and would be dropped, leaving
         // its load running detached from every purge and from schedulerCount().
         private var starting = false
+        // The running load's placement, and whether a slot it was loading for has left since it launched.
+        private var launchedPlacement: AdPlacement? = null
+        private var launchedSlotLeft = false
         val activeRecordIds = mutableSetOf<NativeAdRecordId>()
         private val activeReservations = mutableListOf<ReservationSlotPair>()
         private var generation: Long = 0L
 
         private inner class Batch(val holder: SessionHolder, val entries: List<SlotDemandEntry>)
+
+        /** A queued entry whose slot still wants an ad, with what it wants now. */
+        private inner class Waiting(val batch: Batch, val entry: SlotDemandEntry, val demand: LiveDemand)
 
         fun submit(holder: SessionHolder, entries: List<SlotDemandEntry>, effects: Effects) {
             queue.add(Batch(holder, entries))
@@ -1041,17 +1044,25 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 activeReservations.removeAll { it.reservation === owner.reservation }
                 governor.releaseReservation(owner.reservation)
             }
-            // Cancel the in-flight job only when nothing it was loading is wanted any more. A
-            // Sequential load is for one slot, so that is when its slot leaves. A Google-only load
-            // covers up to five, and cancelling it because ONE left would throw away the others'
-            // loads too. The dropped slot has already been removed from `activeReservations`
-            // above, so it no longer binds on arrival (isPairLiveLocked): with reuse off its ad is
-            // destroyed; with reuse on it may be kept as a spare if a spare permit fits.
-            // With reuse on, even a load whose slots are all gone runs on, so its ad can land as a
-            // late arrival and become a spare; it just stops retrying (isLaunchAbandoned).
-            // Cancelling does not stop the network request; it only guarantees the ad is thrown away.
-            if (owners.isNotEmpty() && activeReservations.isEmpty() && !reuseUnshownAds) currentJob?.let(effects.cancel::add)
+            // The dropped slot has left `activeReservations`, so it no longer binds on arrival
+            // (isPairLiveLocked). Whether its load is still worth running is decided by
+            // cancelUnwantedLoadLocked, once this mutation has queued its own demand.
+            if (owners.isNotEmpty()) launchedSlotLeft = true
             processNextOrCleanupLocked(effects)
+        }
+
+        /**
+         * Cancels the running load once a slot left it and nothing can use its ad: no slot it was
+         * loading for is left, no slot of the same placement is waiting to take the ad
+         * ([handOffLocked]), and reuse is off, so it cannot be kept. A Sequential load is for one
+         * slot. A Google-only load covers up to five and keeps running while any of them is wanted;
+         * nothing is handed over for it. Cancelling does not stop the network request; it only
+         * guarantees the ad is thrown away.
+         */
+        fun cancelUnwantedLoadLocked(effects: Effects) {
+            if (!launchedSlotLeft || reuseUnshownAds || activeReservations.isNotEmpty()) return
+            if (launchedPlacement?.let(::mostUrgentWaitingLocked) != null) return
+            currentJob?.let(effects.cancel::add)
         }
 
         private fun startNextLocked(effects: Effects) {
@@ -1094,7 +1105,11 @@ internal class NativeAdCoordinatorCore<A : Any>(
             // positional against grantedCount, so any pair lingering from an earlier launch would
             // shift the ad-to-slot mapping. Serialisation via currentJob keeps the two equal today,
             // which made that an invariant held by accident; deriving it here makes it structural.
-            val launchedPairs = grantedPairs.toList()
+            // Replaced when the arriving ad is handed to another slot (handOffLocked); everything
+            // after that, including every terminal handler, settles the new pair.
+            var launchedPairs = grantedPairs.toList()
+            launchedPlacement = placement
+            launchedSlotLeft = false
             // ATOMIC, not the default start. cancelSlotLocked() can cancel this job before its
             // first dispatch — a viewport change in the same frame that submitted it — and a
             // DEFAULT-start coroutine cancelled before it starts never runs its body at all.
@@ -1115,7 +1130,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 // batch index. Every exit below consumes or releases them.
                 var sparePermits = emptyMap<Int, NativeAdLoadReservation>()
                 // The latest platform call's telemetry. Every call reports exactly one outcome.
-                var request: RequestTracker? = null
+                var request: NativeAdRequest? = null
                 var requests = 0
                 try {
                     var attempted = false
@@ -1126,9 +1141,15 @@ internal class NativeAdCoordinatorCore<A : Any>(
                             else if (attempted && isLaunchAbandoned(launchedPairs)) AdAttemptResult.Failure(AdError.message("Native ad load was abandoned."))
                             else {
                                 attempted = true
-                                val started = startRequest(launchedPairs.first().entry, requested.holder.core.key, ++requests)
+                                val started = telemetry.startNativeRequest(
+                                    placementId,
+                                    requested.holder.core.key,
+                                    visible = launchedPairs.first().entry.demandClass == NativeAdDemandClass.Visible,
+                                    attempt = ++requests,
+                                    timeSource = requestTimeSource,
+                                )
                                 request = started
-                                requestAds(started) {
+                                telemetry.requestAds(started) {
                                     undelivered.capture(platform.load(placement, grantedCount, genAtSubmit))
                                 }
                             }
@@ -1139,11 +1160,14 @@ internal class NativeAdCoordinatorCore<A : Any>(
                         // batch from here, and both destroy what they do not admit.
                         undelivered.take()
                         try {
+                            val handOff = Effects()
                             val liveAtBinding = lock.withLock {
+                                launchedPairs = handOffLocked(launchedPairs, result.value.ads.size, genAtSubmit, handOff)
                                 launchedPairs.map(::isPairLiveLocked).also { live ->
                                     sparePermits = sparePermitsLocked(launchedPairs, live, result.value.ads.size, genAtSubmit)
                                 }
                             }
+                            handOff.run()
                             launchedPairs.forEachIndexed { index, pair ->
                                 val ad = result.value.ads.getOrNull(index) ?: return@forEachIndexed
                                 // A live pair binds under its own reservation. A cancelled one binds
@@ -1186,9 +1210,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
          *
          * A queue headed by a Google-only batch gives up to five of its entries, one multi-ad
          * request; the rest goes back to the head. Otherwise one request serves one slot: the most
-         * urgent waiting one as its session stands now, not as it stood when it was demanded.
-         * On screen comes before prefetch, then the lower viewport rank, then the older demand.
-         * Slots that no longer want a load, or are now behind the viewport, are deferred here.
+         * urgent waiting one. Slots that no longer want a load, or are now behind the viewport, are
+         * deferred here.
          */
         private fun takeNextLocked(): Batch? {
             if (queue.first().entries.first().placement.isGoogleOnly()) {
@@ -1199,40 +1222,97 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 }
                 return Batch(requested.holder, chunk)
             }
-            var next: Triple<Batch, SlotDemandEntry, LiveDemand>? = null
-            val waiting = mutableListOf<Batch>()
-            queue.forEach { batch ->
-                val live = mutableMapOf<SlotDemandEntry, LiveDemand>()
+            val pruned = queue.mapNotNull { batch ->
                 val entries = batch.entries.filter { entry ->
                     // A Google-only placement sharing this id waits for its own turn at the head.
-                    if (entry.placement.isGoogleOnly()) return@filter true
-                    val demand = batch.holder.core.liveDemand(entry.key, entry.generation)
-                    if (demand == null || demand.band == NativeAdBand.RetainBehind) {
-                        batch.holder.core.recordDeferred(entry.key, entry.generation)
-                        false
-                    } else {
-                        live[entry] = demand
-                        true
-                    }
+                    val kept = entry.placement.isGoogleOnly() || waitingDemand(batch.holder, entry) != null
+                    if (!kept) batch.holder.core.recordDeferred(entry.key, entry.generation)
+                    kept
                 }
-                if (entries.isEmpty()) return@forEach
-                val kept = Batch(batch.holder, entries)
-                waiting += kept
-                live.forEach { (entry, demand) ->
-                    val best = next?.third
-                    if (best == null || demand.isMoreUrgentThan(best)) next = Triple(kept, entry, demand)
-                }
+                if (entries.isEmpty()) null else Batch(batch.holder, entries)
             }
             queue.clear()
-            queue.addAll(waiting)
-            val (batch, entry, demand) = next ?: return null
-            val index = queue.indexOf(batch)
-            val rest = batch.entries - entry
-            if (rest.isEmpty()) queue.removeAt(index) else queue[index] = Batch(batch.holder, rest)
-            return Batch(
-                batch.holder,
-                listOf(entry.copy(band = demand.band, demandClass = demand.demandClass, admittedPriority = demand.priority)),
+            queue.addAll(pruned)
+            val next = mostUrgentWaitingLocked() ?: return null
+            return Batch(next.batch.holder, listOf(takeLocked(next)))
+        }
+
+        /** What [entry]'s slot wants now, or null when it wants no load or is behind the viewport. */
+        private fun waitingDemand(holder: SessionHolder, entry: SlotDemandEntry): LiveDemand? =
+            holder.core.liveDemand(entry.key, entry.generation)?.takeIf { it.band != NativeAdBand.RetainBehind }
+
+        /**
+         * The most urgent queued slot as its session stands now, not as it stood when it was
+         * demanded: on screen before prefetch, then the lower viewport rank, then the older demand.
+         * Only slots of exactly [placement] when given; never a Google-only one. Changes nothing.
+         */
+        private fun mostUrgentWaitingLocked(placement: AdPlacement? = null): Waiting? {
+            var best: Waiting? = null
+            queue.forEach { batch ->
+                batch.entries.forEach entries@{ entry ->
+                    if (entry.placement.isGoogleOnly() || (placement != null && entry.placement != placement)) {
+                        return@entries
+                    }
+                    val demand = waitingDemand(batch.holder, entry) ?: return@entries
+                    val current = best
+                    if (current == null || demand.isMoreUrgentThan(current.demand)) best = Waiting(batch, entry, demand)
+                }
+            }
+            return best
+        }
+
+        /** Takes [waiting]'s entry off the queue, carrying what its slot wants now. */
+        private fun takeLocked(waiting: Waiting): SlotDemandEntry {
+            val index = queue.indexOf(waiting.batch)
+            val rest = waiting.batch.entries - waiting.entry
+            if (rest.isEmpty()) queue.removeAt(index) else queue[index] = Batch(waiting.batch.holder, rest)
+            return waiting.entry.copy(
+                band = waiting.demand.band,
+                demandClass = waiting.demand.demandClass,
+                admittedPriority = waiting.demand.priority,
             )
+        }
+
+        /**
+         * The pairs an arriving load settles. Only a Sequential load of the current generation that
+         * answered with an ad is rerouted; anything else keeps the pairs it launched with.
+         */
+        private fun handOffLocked(
+            launchedPairs: List<ReservationSlotPair>,
+            adCount: Int,
+            submittedGen: Long,
+            effects: Effects,
+        ): List<ReservationSlotPair> {
+            if (adCount == 0 || generation != submittedGen) return launchedPairs
+            if (launchedPairs.first().entry.placement.isGoogleOnly()) return launchedPairs
+            return listOf(handOffLocked(launchedPairs.single(), effects))
+        }
+
+        /**
+         * Chooses the slot an arriving Sequential ad is bound for, the one most likely to show it
+         * now, and returns that slot's pair. Its own slot keeps it unless that slot has left or is
+         * behind the viewport and another slot of the same placement is waiting. This is routing,
+         * not keeping, so it does not depend on reuseUnshownAds.
+         *
+         * A slot behind the viewport passes its permit on, so one ad never holds two. A slot that
+         * left had its permit released already, so the waiting slot asks the governor for its own;
+         * refused, it stays queued for its own request and the ad goes the way it did before.
+         */
+        private fun handOffLocked(pair: ReservationSlotPair, effects: Effects): ReservationSlotPair {
+            val owner = reservationOwners[pair.reservation.id]?.takeIf { isPairLiveLocked(pair) }
+            val ownDemand = owner?.let { sessions[it.sessionKey]?.core?.liveDemand(it.slotKey, it.slotGeneration) }
+            if (owner != null && ownDemand?.band != NativeAdBand.RetainBehind) return pair
+            val waiting = mostUrgentWaitingLocked(pair.entry.placement) ?: return pair
+            val reservation = if (owner != null) {
+                activeReservations.remove(pair)
+                sessions[owner.sessionKey]?.core?.recordDeferred(owner.slotKey, owner.slotGeneration)
+                pair.reservation
+            } else {
+                reservePermitLocked(waiting.demand.demandClass, waiting.demand.priority, effects) ?: return pair
+            }
+            val entry = takeLocked(waiting)
+            AdLogger.d("Native ad handed to a waiting slot. placement=$placementId from=${pair.entry.key} to=${entry.key}")
+            return registerLocked(waiting.batch.holder, entry, reservation)
         }
 
         private fun AdPlacement.isGoogleOnly(): Boolean = nativeOptions.batching == NativeAdBatching.GoogleOnly
@@ -1255,35 +1335,47 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 // A spare may have landed while this slot waited, such as a late arrival from the
                 // load ahead of it. Adopting it here saves a request.
                 if (adoptSpareLocked(holder, entry, effects)) return@forEach
-                val decision = governor.reserve(
-                    demandClass = entry.demandClass,
-                    priority = entry.admittedPriority,
-                    count = 1,
-                    allowPartial = false,
-                )
-                // Consume both retired records and cancelled reservations
-                // from the decision — they are the platform objects /
-                // permits the prior call already accounted for.
-                decision.retiredRecordIds.forEach {
-                    removeRecordLocked(it, effects, NativeAdDiscardReason.CapacityEvicted, freesCapacity = false)
-                }
-                // Same settlement as the memory-pressure path, through one helper. These two
-                // sites handled the identical event differently for a while — this one
-                // correctly, the other not at all — which is exactly the divergence that made
-                // the memory-pressure defect invisible.
-                decision.cancelledReservations.forEach(::settleCancelledReservationLocked)
-                val reservation = decision.reservations.singleOrNull()
+                val reservation = reservePermitLocked(entry.demandClass, entry.admittedPriority, effects)
                 if (reservation == null) {
                     holder.core.recordDeferred(entry.key, entry.generation)
                 } else {
-                    val pair = ReservationSlotPair(reservation, entry)
-                    activeReservations += pair
-                    grantedPairs += pair
-                    reservationOwners[reservation.id] =
-                        ReservationOwner(placementId, holder.core.key, entry.key, entry.generation, reservation)
+                    grantedPairs += registerLocked(holder, entry, reservation)
                 }
             }
             return grantedPairs
+        }
+
+        /** One permit from the governor, settling whatever it evicted or cancelled to grant it. */
+        private fun reservePermitLocked(
+            demandClass: NativeAdDemandClass,
+            priority: NativeAdPriority,
+            effects: Effects,
+        ): NativeAdLoadReservation? {
+            val decision = governor.reserve(demandClass, priority, count = 1, allowPartial = false)
+            // Consume both retired records and cancelled reservations from the decision — they are
+            // the platform objects / permits the prior call already accounted for.
+            decision.retiredRecordIds.forEach {
+                removeRecordLocked(it, effects, NativeAdDiscardReason.CapacityEvicted, freesCapacity = false)
+            }
+            // Same settlement as the memory-pressure path, through one helper. These two
+            // sites handled the identical event differently for a while — this one
+            // correctly, the other not at all — which is exactly the divergence that made
+            // the memory-pressure defect invisible.
+            decision.cancelledReservations.forEach(::settleCancelledReservationLocked)
+            return decision.reservations.singleOrNull()
+        }
+
+        /** Records that [entry]'s slot holds [reservation] for the running load. */
+        private fun registerLocked(
+            holder: SessionHolder,
+            entry: SlotDemandEntry,
+            reservation: NativeAdLoadReservation,
+        ): ReservationSlotPair {
+            val pair = ReservationSlotPair(reservation, entry)
+            activeReservations += pair
+            reservationOwners[reservation.id] =
+                ReservationOwner(placementId, holder.core.key, entry.key, entry.generation, reservation)
+            return pair
         }
 
         private fun unfilledBatchError(): AdError = AdError(
@@ -1291,75 +1383,18 @@ internal class NativeAdCoordinatorCore<A : Any>(
             message = "Native ad batch completed without filling every reserved slot.",
         )
 
-        /**
-         * Runs one platform call, reporting how it ended unless it answered with ads: whether those
-         * were kept is only known once the caller has tried to admit them.
-         */
-        private suspend fun requestAds(
-            request: RequestTracker?,
-            load: suspend () -> AdAttemptResult<NativeAdPlatformBatch<A>>,
-        ): AdAttemptResult<NativeAdPlatformBatch<A>> {
-            val answer = try {
-                load()
-            } catch (timeout: TimeoutCancellationException) {
-                request?.finish(AdRequestOutcome.TimedOut)?.let(telemetry.emit)
-                throw timeout
-            } catch (cancelled: CancellationException) {
-                request?.finish(AdRequestOutcome.Cancelled)?.let(telemetry.emit)
-                throw cancelled
-            } catch (failure: Throwable) {
-                AdAttemptResult.Failure(AdError.message(failure.message ?: "Native ad platform load failed unexpectedly."))
-            }
-            if (answer is AdAttemptResult.Failure) {
-                request?.finish(AdRequestOutcome.Failed(answer.error))?.let(telemetry.emit)
-            }
-            return answer
-        }
-
-        /**
-         * Null when the job is already cancelled: the platform call throws before it sends anything.
-         * That happens when a slot leaves before this load's first dispatch.
-         */
-        private suspend fun startRequest(entry: SlotDemandEntry, sessionKey: String, attempt: Int): RequestTracker? {
-            if (!currentCoroutineContext().isActive) return null
-            val requestId = telemetry.nextRequestId()
-            val origin = AdLoadOrigin.NativeSlot(sessionKey, entry.demandClass == NativeAdDemandClass.Visible)
-            telemetry.emit(AdLoadTelemetry.RequestStarted(placementId, AdFormat.Native, requestId, origin, attempt))
-            return RequestTracker(requestId, origin, attempt, requestTimeSource.markNow())
-        }
-
-        /**
-         * One platform call's open outcome. Touched only by the loading coroutine, so a plain flag
-         * is enough to report exactly once.
-         */
-        private inner class RequestTracker(
-            private val requestId: Long,
-            private val origin: AdLoadOrigin,
-            private val attempt: Int,
-            private val startedAt: TimeMark,
-        ) {
-            private var reported = false
-
-            /** The report to send, or null when this call already reported. */
-            fun finish(outcome: AdRequestOutcome): AdLoadTelemetry.RequestFinished? {
-                if (reported) return null
-                reported = true
-                return AdLoadTelemetry.RequestFinished(
-                    placementId, AdFormat.Native, requestId, origin, attempt, startedAt.elapsedNow(), outcome,
-                )
-            }
-        }
-
         private fun isGenerationCurrent(submittedGen: Long): Boolean = lock.withLock {
             generation == submittedGen && schedulers[placementId] === this
         }
 
         /**
-         * True once no slot this launch loads for is wanted any more. Only a retry asks this: a
+         * True once no slot this launch loads for is wanted any more and no slot of its placement
+         * waits to take the ad instead. Only a retry asks this: a
          * first attempt that succeeds still delivers, so its ads can land as late arrivals.
          */
         private fun isLaunchAbandoned(launchedPairs: List<ReservationSlotPair>): Boolean = lock.withLock {
-            launchedPairs.none(::isPairLiveLocked)
+            launchedPairs.none(::isPairLiveLocked) &&
+                mostUrgentWaitingLocked(launchedPairs.first().entry.placement) == null
         }
 
         private fun handleResult(
@@ -1367,7 +1402,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             submittedGen: Long,
             result: AdAttemptResult<NativeAdPlatformBatch<A>>,
             sparePermits: Map<Int, NativeAdLoadReservation>,
-            request: RequestTracker?,
+            request: NativeAdRequest?,
         ) {
             val effects = lock.withLock {
                 val effects = Effects()
@@ -1480,7 +1515,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             result: NativeAdPlatformBatch<A>,
             effects: Effects,
             sparePermits: Map<Int, NativeAdLoadReservation>,
-            request: RequestTracker?,
+            request: NativeAdRequest?,
         ) {
             val ads = result.ads
             // Records this call created. A later one may push an earlier one out of the spare pool.
@@ -1511,7 +1546,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                     val admittedOwner = owner?.takeIf {
                         it.reservation === reservation && it.slotGeneration == entry.generation
                     }
-                    if (admittedOwner == null || !admitLocked(admittedOwner, entry, recordId, ad, effects)) {
+                    if (admittedOwner == null || !admitLocked(admittedOwner, pair, recordId, ad, effects)) {
                         governor.retire(recordId)
                         destroyOnArrivalLocked(entry.placement, ad, effects)
                     } else {
@@ -1542,11 +1577,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
          */
         private fun admitLocked(
             owner: ReservationOwner,
-            entry: SlotDemandEntry,
+            pair: ReservationSlotPair,
             recordId: NativeAdRecordId,
             ad: A,
             effects: Effects,
         ): Boolean {
+            val entry = pair.entry
             val record = newRecordLocked(recordId, ad, entry.placement, SlotOwner(owner.sessionKey, entry.key, entry.generation))
             val core = sessions[owner.sessionKey]?.core ?: return false
             // Read before admitting, which ends the wait this reads.
@@ -1554,7 +1590,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
             if (!core.recordAdmitted(owner.slotKey, recordId, record.mediaInfo, record.info, entry.generation)) return false
             // The slot may have scrolled while the request was in flight, and a window update only
             // reclassifies slots that already hold an ad.
-            if (live != null && live.priority != entry.admittedPriority) governor.reclassify(recordId, live.priority)
+            // Compared with what the permit was reserved with, which after a hand-off is not this slot's.
+            if (live != null && live.priority != pair.reservation.priority) governor.reclassify(recordId, live.priority)
             records[recordId] = record
             activeRecordIds.add(recordId)
             effects.events += AdEvent.Loaded(placementId, record.info.responseInfo)

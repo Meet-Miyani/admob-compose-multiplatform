@@ -399,7 +399,9 @@ class NativeAdCoordinatorCoreTest {
         runCurrent()
 
         val second = coord.session("second")
-        coord.updateWindow("second", windowWith("b"))
+        // Same id, different value: b cannot take a's ad, so a's load is still cancelled.
+        val other = nativePlacement.copy(retryPolicy = AdRetryPolicy(maxAttempts = 1))
+        coord.updateWindow("second", NativeAdWindow(visible = listOf(NativeAdSlot("b", other))))
         assertEquals(1, platform.loadCalls.size, "second batch is queued behind the current job")
 
         coord.updateWindow("first", NativeAdWindow(visible = emptyList()))
