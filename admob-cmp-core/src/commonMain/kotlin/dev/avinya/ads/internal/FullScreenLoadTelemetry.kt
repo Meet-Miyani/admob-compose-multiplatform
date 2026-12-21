@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Where a [FullScreenSlotCore] reports [AdLoadTelemetry]: the manager's stream, and the
- * manager's process-wide request ids. Attached by the manager when it registers the slot.
+ * Where a [FullScreenSlotCore] or the native coordinator reports [AdLoadTelemetry]: the manager's
+ * stream, and the manager's process-wide request ids.
  */
 internal class FullScreenLoadTelemetrySink(
     val emit: (AdLoadTelemetry) -> Unit,
@@ -43,8 +43,8 @@ internal suspend fun currentLoadOrigin(): AdLoadOrigin {
 }
 
 /**
- * A manager's side of [AdLoadTelemetry]: the stream, and the sink every full-screen slot it
- * registers reports to. Request ids are unique for the process, not per slot, so one analytics
+ * A manager's side of [AdLoadTelemetry]: the stream, and the sink its native ads and every
+ * full-screen slot it registers report to. Request ids are unique for the process, not per slot, so one analytics
  * table can key on them.
  */
 internal class LoadTelemetryHub {
@@ -54,7 +54,7 @@ internal class LoadTelemetryHub {
     private val requestIdLock = FullScreenStateLock()
     private var lastRequestId = 0L
 
-    private val sink = FullScreenLoadTelemetrySink(
+    val sink = FullScreenLoadTelemetrySink(
         emit = { signal ->
             if (!_signals.tryEmit(signal)) {
                 AdLogger.w(

@@ -247,6 +247,10 @@ start, end, duration, outcome and what started it — and every cached
 ad that expired without being shown. An expired ad was filled, so it
 lowers your show rate without any other trace.
 
+Native ads report on the same stream with `format = AdFormat.Native`
+(see [native telemetry](/formats/native/#telemetry)), so filter on
+`format` if you count these separately.
+
 ```kotlin
 withContext(AdLoadTag("cold_start")) { controller.load() } // labels your own loads
 

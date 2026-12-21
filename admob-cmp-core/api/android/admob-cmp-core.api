@@ -404,6 +404,19 @@ public final class dev/avinya/ads/AdLoadOrigin$AppOpenStart : dev/avinya/ads/AdL
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/avinya/ads/AdLoadOrigin$NativeSlot : dev/avinya/ads/AdLoadOrigin {
+	public fun <init> (Ljava/lang/String;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Z
+	public final fun copy (Ljava/lang/String;Z)Ldev/avinya/ads/AdLoadOrigin$NativeSlot;
+	public static synthetic fun copy$default (Ldev/avinya/ads/AdLoadOrigin$NativeSlot;Ljava/lang/String;ZILjava/lang/Object;)Ldev/avinya/ads/AdLoadOrigin$NativeSlot;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSessionKey ()Ljava/lang/String;
+	public final fun getVisible ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/avinya/ads/AdLoadOrigin$ReloadAfterShow : dev/avinya/ads/AdLoadOrigin {
 	public static final field INSTANCE Ldev/avinya/ads/AdLoadOrigin$ReloadAfterShow;
 	public fun equals (Ljava/lang/Object;)Z
@@ -481,6 +494,27 @@ public final class dev/avinya/ads/AdLoadTelemetry$CachedAdExpired : dev/avinya/a
 	public fun getFormat ()Ldev/avinya/ads/AdFormat;
 	public final fun getLoadedAt ()Lkotlin/time/Instant;
 	public fun getPlacementId ()Ljava/lang/String;
+	public final fun getResponseInfo ()Ldev/avinya/ads/AdResponseInfo;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/avinya/ads/AdLoadTelemetry$NativeAdDiscarded : dev/avinya/ads/AdLoadTelemetry {
+	public fun <init> (Ljava/lang/String;Ldev/avinya/ads/AdFormat;Lkotlin/time/Instant;Lkotlin/time/Instant;Ldev/avinya/ads/NativeAdDiscardReason;Ldev/avinya/ads/AdResponseInfo;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ldev/avinya/ads/AdFormat;
+	public final fun component3 ()Lkotlin/time/Instant;
+	public final fun component4 ()Lkotlin/time/Instant;
+	public final fun component5 ()Ldev/avinya/ads/NativeAdDiscardReason;
+	public final fun component6 ()Ldev/avinya/ads/AdResponseInfo;
+	public final fun copy (Ljava/lang/String;Ldev/avinya/ads/AdFormat;Lkotlin/time/Instant;Lkotlin/time/Instant;Ldev/avinya/ads/NativeAdDiscardReason;Ldev/avinya/ads/AdResponseInfo;)Ldev/avinya/ads/AdLoadTelemetry$NativeAdDiscarded;
+	public static synthetic fun copy$default (Ldev/avinya/ads/AdLoadTelemetry$NativeAdDiscarded;Ljava/lang/String;Ldev/avinya/ads/AdFormat;Lkotlin/time/Instant;Lkotlin/time/Instant;Ldev/avinya/ads/NativeAdDiscardReason;Ldev/avinya/ads/AdResponseInfo;ILjava/lang/Object;)Ldev/avinya/ads/AdLoadTelemetry$NativeAdDiscarded;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDiscardedAt ()Lkotlin/time/Instant;
+	public fun getFormat ()Ldev/avinya/ads/AdFormat;
+	public final fun getLoadedAt ()Lkotlin/time/Instant;
+	public fun getPlacementId ()Ljava/lang/String;
+	public final fun getReason ()Ldev/avinya/ads/NativeAdDiscardReason;
 	public final fun getResponseInfo ()Ldev/avinya/ads/AdResponseInfo;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1340,6 +1374,20 @@ public final class dev/avinya/ads/MaxAdContentRating : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/avinya/ads/MaxAdContentRating;
 	public static fun values ()[Ldev/avinya/ads/MaxAdContentRating;
+}
+
+public final class dev/avinya/ads/NativeAdDiscardReason : java/lang/Enum {
+	public static final field CapacityEvicted Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field Cleared Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field Expired Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field MemoryPressure Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field NotWantedOnArrival Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field SessionEnded Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field SlotLeft Ldev/avinya/ads/NativeAdDiscardReason;
+	public static final field SpareLimit Ldev/avinya/ads/NativeAdDiscardReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/avinya/ads/NativeAdDiscardReason;
+	public static fun values ()[Ldev/avinya/ads/NativeAdDiscardReason;
 }
 
 public final class dev/avinya/ads/NoOpAdManager : dev/avinya/ads/AdManager {

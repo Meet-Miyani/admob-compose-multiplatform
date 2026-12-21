@@ -26,6 +26,7 @@ internal class NativeAdManagerImpl<A : Any>(
     private val canRequestAds: () -> Boolean = { true },
     private val eventSink: (dev.avinya.ads.AdEvent) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val telemetry: FullScreenLoadTelemetrySink = FullScreenLoadTelemetrySink.None,
 ) : NativeAdManager, NativeAdRenderLeaseProvider<A> {
     private val managerLock = FullScreenStateLock()
 
@@ -123,6 +124,7 @@ internal class NativeAdManagerImpl<A : Any>(
             // A constructor argument, not setReuseUnshownAds: configure() calls this under
             // managerLock, and a setter would run effects that publish back into managerLock.
             reuseUnshownAds = reuseUnshownAdsSetting,
+            telemetry = telemetry,
         ).also { it.setStateListener(::publish) }
 
     private fun coordinator(): NativeAdCoordinatorCore<A> = managerLock.withLock {

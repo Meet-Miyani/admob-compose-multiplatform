@@ -213,6 +213,23 @@ final enum class dev.avinya.ads/MaxAdContentRating : kotlin/Enum<dev.avinya.ads/
     final fun values(): kotlin/Array<dev.avinya.ads/MaxAdContentRating> // dev.avinya.ads/MaxAdContentRating.values|values#static(){}[0]
 }
 
+final enum class dev.avinya.ads/NativeAdDiscardReason : kotlin/Enum<dev.avinya.ads/NativeAdDiscardReason> { // dev.avinya.ads/NativeAdDiscardReason|null[0]
+    enum entry CapacityEvicted // dev.avinya.ads/NativeAdDiscardReason.CapacityEvicted|null[0]
+    enum entry Cleared // dev.avinya.ads/NativeAdDiscardReason.Cleared|null[0]
+    enum entry Expired // dev.avinya.ads/NativeAdDiscardReason.Expired|null[0]
+    enum entry MemoryPressure // dev.avinya.ads/NativeAdDiscardReason.MemoryPressure|null[0]
+    enum entry NotWantedOnArrival // dev.avinya.ads/NativeAdDiscardReason.NotWantedOnArrival|null[0]
+    enum entry SessionEnded // dev.avinya.ads/NativeAdDiscardReason.SessionEnded|null[0]
+    enum entry SlotLeft // dev.avinya.ads/NativeAdDiscardReason.SlotLeft|null[0]
+    enum entry SpareLimit // dev.avinya.ads/NativeAdDiscardReason.SpareLimit|null[0]
+
+    final val entries // dev.avinya.ads/NativeAdDiscardReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.avinya.ads/NativeAdDiscardReason> // dev.avinya.ads/NativeAdDiscardReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.avinya.ads/NativeAdDiscardReason // dev.avinya.ads/NativeAdDiscardReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.avinya.ads/NativeAdDiscardReason> // dev.avinya.ads/NativeAdDiscardReason.values|values#static(){}[0]
+}
+
 final enum class dev.avinya.ads/PrivacyOptionsRequirementStatus : kotlin/Enum<dev.avinya.ads/PrivacyOptionsRequirementStatus> { // dev.avinya.ads/PrivacyOptionsRequirementStatus|null[0]
     enum entry NotRequired // dev.avinya.ads/PrivacyOptionsRequirementStatus.NotRequired|null[0]
     enum entry Required // dev.avinya.ads/PrivacyOptionsRequirementStatus.Required|null[0]
@@ -762,6 +779,22 @@ sealed interface dev.avinya.ads/AdLoadOrigin { // dev.avinya.ads/AdLoadOrigin|nu
         final fun toString(): kotlin/String // dev.avinya.ads/AdLoadOrigin.App.toString|toString(){}[0]
     }
 
+    final class NativeSlot : dev.avinya.ads/AdLoadOrigin { // dev.avinya.ads/AdLoadOrigin.NativeSlot|null[0]
+        constructor <init>(kotlin/String, kotlin/Boolean) // dev.avinya.ads/AdLoadOrigin.NativeSlot.<init>|<init>(kotlin.String;kotlin.Boolean){}[0]
+
+        final val sessionKey // dev.avinya.ads/AdLoadOrigin.NativeSlot.sessionKey|{}sessionKey[0]
+            final fun <get-sessionKey>(): kotlin/String // dev.avinya.ads/AdLoadOrigin.NativeSlot.sessionKey.<get-sessionKey>|<get-sessionKey>(){}[0]
+        final val visible // dev.avinya.ads/AdLoadOrigin.NativeSlot.visible|{}visible[0]
+            final fun <get-visible>(): kotlin/Boolean // dev.avinya.ads/AdLoadOrigin.NativeSlot.visible.<get-visible>|<get-visible>(){}[0]
+
+        final fun component1(): kotlin/String // dev.avinya.ads/AdLoadOrigin.NativeSlot.component1|component1(){}[0]
+        final fun component2(): kotlin/Boolean // dev.avinya.ads/AdLoadOrigin.NativeSlot.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/Boolean = ...): dev.avinya.ads/AdLoadOrigin.NativeSlot // dev.avinya.ads/AdLoadOrigin.NativeSlot.copy|copy(kotlin.String;kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.avinya.ads/AdLoadOrigin.NativeSlot.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.avinya.ads/AdLoadOrigin.NativeSlot.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.avinya.ads/AdLoadOrigin.NativeSlot.toString|toString(){}[0]
+    }
+
     final object AppOpenAfterReturn : dev.avinya.ads/AdLoadOrigin { // dev.avinya.ads/AdLoadOrigin.AppOpenAfterReturn|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // dev.avinya.ads/AdLoadOrigin.AppOpenAfterReturn.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // dev.avinya.ads/AdLoadOrigin.AppOpenAfterReturn.hashCode|hashCode(){}[0]
@@ -850,6 +883,34 @@ sealed interface dev.avinya.ads/AdLoadTelemetry { // dev.avinya.ads/AdLoadTeleme
         final fun equals(kotlin/Any?): kotlin/Boolean // dev.avinya.ads/AdLoadTelemetry.CachedAdExpired.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // dev.avinya.ads/AdLoadTelemetry.CachedAdExpired.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // dev.avinya.ads/AdLoadTelemetry.CachedAdExpired.toString|toString(){}[0]
+    }
+
+    final class NativeAdDiscarded : dev.avinya.ads/AdLoadTelemetry { // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded|null[0]
+        constructor <init>(kotlin/String, dev.avinya.ads/AdFormat, kotlin.time/Instant, kotlin.time/Instant, dev.avinya.ads/NativeAdDiscardReason, dev.avinya.ads/AdResponseInfo?) // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.<init>|<init>(kotlin.String;dev.avinya.ads.AdFormat;kotlin.time.Instant;kotlin.time.Instant;dev.avinya.ads.NativeAdDiscardReason;dev.avinya.ads.AdResponseInfo?){}[0]
+
+        final val discardedAt // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.discardedAt|{}discardedAt[0]
+            final fun <get-discardedAt>(): kotlin.time/Instant // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.discardedAt.<get-discardedAt>|<get-discardedAt>(){}[0]
+        final val format // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.format|{}format[0]
+            final fun <get-format>(): dev.avinya.ads/AdFormat // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.format.<get-format>|<get-format>(){}[0]
+        final val loadedAt // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.loadedAt|{}loadedAt[0]
+            final fun <get-loadedAt>(): kotlin.time/Instant // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.loadedAt.<get-loadedAt>|<get-loadedAt>(){}[0]
+        final val placementId // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.placementId|{}placementId[0]
+            final fun <get-placementId>(): kotlin/String // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.placementId.<get-placementId>|<get-placementId>(){}[0]
+        final val reason // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.reason|{}reason[0]
+            final fun <get-reason>(): dev.avinya.ads/NativeAdDiscardReason // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.reason.<get-reason>|<get-reason>(){}[0]
+        final val responseInfo // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.responseInfo|{}responseInfo[0]
+            final fun <get-responseInfo>(): dev.avinya.ads/AdResponseInfo? // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.responseInfo.<get-responseInfo>|<get-responseInfo>(){}[0]
+
+        final fun component1(): kotlin/String // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component1|component1(){}[0]
+        final fun component2(): dev.avinya.ads/AdFormat // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component2|component2(){}[0]
+        final fun component3(): kotlin.time/Instant // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component3|component3(){}[0]
+        final fun component4(): kotlin.time/Instant // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component4|component4(){}[0]
+        final fun component5(): dev.avinya.ads/NativeAdDiscardReason // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component5|component5(){}[0]
+        final fun component6(): dev.avinya.ads/AdResponseInfo? // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.component6|component6(){}[0]
+        final fun copy(kotlin/String = ..., dev.avinya.ads/AdFormat = ..., kotlin.time/Instant = ..., kotlin.time/Instant = ..., dev.avinya.ads/NativeAdDiscardReason = ..., dev.avinya.ads/AdResponseInfo? = ...): dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.copy|copy(kotlin.String;dev.avinya.ads.AdFormat;kotlin.time.Instant;kotlin.time.Instant;dev.avinya.ads.NativeAdDiscardReason;dev.avinya.ads.AdResponseInfo?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.avinya.ads/AdLoadTelemetry.NativeAdDiscarded.toString|toString(){}[0]
     }
 
     final class RequestFinished : dev.avinya.ads/AdLoadTelemetry { // dev.avinya.ads/AdLoadTelemetry.RequestFinished|null[0]
