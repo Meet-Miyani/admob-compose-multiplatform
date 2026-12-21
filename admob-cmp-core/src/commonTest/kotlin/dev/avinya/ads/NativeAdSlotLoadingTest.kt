@@ -20,6 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -264,20 +266,25 @@ class NativeAdSlotLoadingTest {
 
     private fun NativeAdCoordinatorCore<FakeAd>.held() = managerState().let { it.loadedAds + it.reservedLoads }
 
+    // One ad is already held at a soft limit of one, so no spare permit is granted: only the
+    // hand-off can get the arriving ad to b.
     private fun assertLandsInWaitingSlot(reuse: Boolean, demandedByTheSameUpdate: Boolean) = runTest(dispatcher) {
-        val coord = coordinator(reuse = reuse)
+        val coord = coordinator(memoryPolicy = NativeAdMemoryPolicy(softLimit = 1, hardLimit = 3), reuse = reuse)
         val session = coord.session("s")
-        coord.show("a", ahead = if (demandedByTheSameUpdate) emptyList() else listOf("b"))
-        runCurrent()
-        coord.show("b")
+        val first = if (demandedByTheSameUpdate) arrayOf("r", "a") else arrayOf("r", "a", "b")
+        coord.show(*first)
         runCurrent()
         fill(0)
+        runCurrent()
+        coord.show("r", "b")
+        runCurrent()
+        fill(1)
         advanceUntilIdle()
 
         assertIs<NativeAdSlotState.Ready>(session.state.value.slots["b"])
-        assertEquals(1, platform.loadCalls.size, "one request for the one ad needed")
+        assertEquals(2, platform.loadCalls.size, "one request per ad needed")
         assertEquals(emptyList(), platform.destroyed)
-        assertEquals(1, coord.held())
+        assertEquals(2, coord.held())
         coord.assertNothingStuck()
     }
 
@@ -343,6 +350,65 @@ class NativeAdSlotLoadingTest {
         coord.assertNothingStuck()
     }
 
+    @Test fun `a load is cancelled when the only waiting slot falls behind`() = runTest(dispatcher) {
+        var cancelled = 0
+        val platform = FakePlatform { _, _, _ ->
+            try { awaitCancellation() } finally { cancelled++ }
+        }
+        val coord = coordinator(platform)
+        val session = coord.session("s")
+        coord.show("a", ahead = listOf("b"))
+        runCurrent()
+        coord.show("b")
+        coord.show(behind = listOf("b"))
+        runCurrent()
+
+        assertEquals(1, cancelled)
+        assertEquals(NativeAdSlotState.Empty, session.state.value.slots["b"])
+        assertEquals(0, coord.schedulerCount())
+        coord.assertNothingStuck()
+    }
+
+    @Test fun `a cancel that races a hand off does not fail the slot that took the ad`() = runTest(dispatcher) {
+        val coord = coordinator()
+        val session = coord.session("s")
+        coord.show("a", ahead = listOf("b"))
+        runCurrent()
+        coord.show("b", behind = listOf("a"))
+        // As when a cancel decided just before the hand-off lands on the first suspension after it.
+        platform.onBind = {
+            platform.onBind = null
+            currentCoroutineContext().cancel()
+            yield()
+        }
+        fill(0)
+        runCurrent()
+        assertEquals(NativeAdSlotState.Loading, session.state.value.slots["b"])
+        fill(1)
+        advanceUntilIdle()
+
+        assertIs<NativeAdSlotState.Ready>(session.state.value.slots["b"])
+        assertEquals(emptyList(), failures)
+        assertEquals(listOf(0), platform.destroyed.map { it.id })
+        coord.assertNothingStuck()
+    }
+
+    @Test fun `an ad whose load the governor cancelled is still handed to a waiting slot`() = runTest(dispatcher) {
+        val coord = coordinator(reuse = true)
+        val session = coord.session("s")
+        coord.show(ahead = listOf("a", "b"))
+        runCurrent()
+        coord.onMemoryPressure(NativeMemoryPressure.Critical)
+        fill(0)
+        advanceUntilIdle()
+
+        assertIs<NativeAdSlotState.Retained>(session.state.value.slots["b"])
+        assertEquals(NativeAdSlotState.Empty, session.state.value.slots["a"])
+        assertEquals(1, calls.size)
+        assertEquals(emptyList(), platform.destroyed)
+        coord.assertNothingStuck()
+    }
+
     @Test fun `a retry is not abandoned while another slot waits`() = runTest(dispatcher) {
         val coord = coordinator()
         val session = coord.session("s")
@@ -356,7 +422,8 @@ class NativeAdSlotLoadingTest {
         advanceUntilIdle()
 
         assertIs<NativeAdSlotState.Ready>(session.state.value.slots["b"])
-        assertEquals(2, platform.loadCalls.size)
+        val attempts = signals.filterIsInstance<AdLoadTelemetry.RequestStarted>().map { it.attempt }
+        assertEquals(listOf(1, 2), attempts, "the second call is a's retry, not b's own request")
         coord.assertNothingStuck()
     }
 
@@ -368,7 +435,7 @@ class NativeAdSlotLoadingTest {
         fill(0)
         runCurrent()
         coord.show("r", ahead = listOf("w"))
-        // Runs between the refused hand-off and the settling of the load.
+        // The listener runs between the refused hand-off and the settling of the load.
         var whileRefused: NativeAdSlotState? = null
         coord.setStateListener {
             if (whileRefused == null) {
@@ -421,6 +488,8 @@ class NativeAdSlotLoadingTest {
         fill(1)
         advanceUntilIdle()
         assertIs<NativeAdSlotState.Ready>(session.state.value.slots["b"])
+        val first = signals.filterIsInstance<AdLoadTelemetry.RequestFinished>().first().outcome
+        assertIs<AdRequestOutcome.Failed>(first, "the load ran on for b rather than being cancelled")
         assertEquals(emptyList(), failures)
         coord.assertNothingStuck()
     }

@@ -1672,6 +1672,7 @@ internal class FakePlatform(
     val boundIds = mutableMapOf<FakeAd, String>()
     val loadCalls = mutableListOf<Triple<AdPlacement, Int, Long>>()
     var bindFailure: Throwable? = null
+    var onBind: (suspend () -> Unit)? = null
     var bindGate: CompletableDeferred<Unit>? = null
     var responseInfoFor: (FakeAd) -> AdResponseInfo? = { null }
     val bindStarted = CompletableDeferred<FakeAd>()
@@ -1682,6 +1683,7 @@ internal class FakePlatform(
     }
     override suspend fun bindEvents(ad: FakeAd, adInstanceId: String, emit: (AdEvent) -> Unit) {
         boundIds[ad] = adInstanceId
+        onBind?.invoke()
         bindFailure?.let { throw it }
         callbacks[ad] = emit
         bindGate?.let { gate ->

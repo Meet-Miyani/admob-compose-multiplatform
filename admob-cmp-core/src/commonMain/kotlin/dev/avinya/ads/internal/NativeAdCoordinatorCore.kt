@@ -28,7 +28,10 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
@@ -753,8 +756,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
         mutation.reclassifications.forEach { governor.reclassify(it.recordId, it.priority) }
         mutation.retireRecordIds.forEach { retireLocked(it, effects, reason, poolable) }
         submitDemand(holder, mutation, effects)
-        // After the demand, so a slot this same mutation asked for counts as waiting.
-        if (mutation.invalidateLoads.isNotEmpty()) schedulers.values.forEach { it.cancelUnwantedLoadLocked(effects) }
+        // After the demand, so a slot this same mutation asked for counts as waiting. On every
+        // mutation: the last waiting slot can fall behind the viewport without invalidating anything.
+        schedulers.values.forEach { it.cancelUnwantedLoadLocked(effects) }
     }
 
     private fun submitDemand(holder: SessionHolder, demand: NativeAdSessionMutation, effects: Effects) {
@@ -958,9 +962,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
         // cleanupSchedulersLocked; this scheduler then looks idle and would be dropped, leaving
         // its load running detached from every purge and from schedulerCount().
         private var starting = false
-        // The running load's placement, and whether a slot it was loading for has left since it launched.
+        // The running load's placement, and whether every slot it was loading for has left.
         private var launchedPlacement: AdPlacement? = null
-        private var launchedSlotLeft = false
+        private var launchedSlotsLeft = false
         val activeRecordIds = mutableSetOf<NativeAdRecordId>()
         private val activeReservations = mutableListOf<ReservationSlotPair>()
         private var generation: Long = 0L
@@ -1047,7 +1051,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             // The dropped slot has left `activeReservations`, so it no longer binds on arrival
             // (isPairLiveLocked). Whether its load is still worth running is decided by
             // cancelUnwantedLoadLocked, once this mutation has queued its own demand.
-            if (owners.isNotEmpty()) launchedSlotLeft = true
+            if (owners.isNotEmpty() && activeReservations.isEmpty()) launchedSlotsLeft = true
             processNextOrCleanupLocked(effects)
         }
 
@@ -1060,7 +1064,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
          * guarantees the ad is thrown away.
          */
         fun cancelUnwantedLoadLocked(effects: Effects) {
-            if (!launchedSlotLeft || reuseUnshownAds || activeReservations.isNotEmpty()) return
+            if (!launchedSlotsLeft || reuseUnshownAds || activeReservations.isNotEmpty()) return
             if (launchedPlacement?.let(::mostUrgentWaitingLocked) != null) return
             currentJob?.let(effects.cancel::add)
         }
@@ -1109,7 +1113,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             // after that, including every terminal handler, settles the new pair.
             var launchedPairs = grantedPairs.toList()
             launchedPlacement = placement
-            launchedSlotLeft = false
+            launchedSlotsLeft = false
             // ATOMIC, not the default start. cancelSlotLocked() can cancel this job before its
             // first dispatch — a viewport change in the same frame that submitted it — and a
             // DEFAULT-start coroutine cancelled before it starts never runs its body at all.
@@ -1181,6 +1185,10 @@ internal class NativeAdCoordinatorCore<A : Any>(
                                 platform.bindEvents(ad, instanceId) { event -> routeEvent(recordId, instanceId, event) }
                             }
                         } catch (failure: Throwable) {
+                            // A cancel decided before the ad was handed on is not a binding fault:
+                            // handleCancelled re-queues the slot that just took it instead of failing it.
+                            if (!currentCoroutineContext().isActive) undelivered.capture(result)
+                            currentCoroutineContext().ensureActive()
                             handleBindingFailure(launchedPairs, genAtSubmit, result.value.ads, failure, sparePermits.values)
                             return@launch
                         }
