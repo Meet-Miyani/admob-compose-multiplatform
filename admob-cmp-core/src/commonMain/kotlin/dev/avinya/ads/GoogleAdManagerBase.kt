@@ -9,6 +9,7 @@ import dev.avinya.ads.internal.FullScreenPresentationArbiter
 import dev.avinya.ads.internal.AdapterStartupTracker
 import dev.avinya.ads.internal.ControllerRegistry
 import dev.avinya.ads.internal.FullScreenPresenceCounter
+import dev.avinya.ads.internal.FullScreenLoadTelemetrySink
 import dev.avinya.ads.internal.LoadTelemetryHub
 import dev.avinya.ads.internal.FullScreenStateLock
 import dev.avinya.ads.internal.InitializationTimeouts
@@ -86,6 +87,8 @@ internal abstract class GoogleAdManagerBase :
 
     private val loadTelemetryHub = LoadTelemetryHub()
     override val loadTelemetryFlow: SharedFlow<AdLoadTelemetry> get() = loadTelemetryHub.signals
+    /** For the platform subclass's native manager. */
+    protected val loadTelemetrySink: FullScreenLoadTelemetrySink get() = loadTelemetryHub.sink
 
     // Lazy: platformTag is a subclass property, not yet initialized while this class constructs.
     private val adapterStartupTracker by lazy {

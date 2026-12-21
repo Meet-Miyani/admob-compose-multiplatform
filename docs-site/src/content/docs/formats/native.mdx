@@ -244,6 +244,33 @@ adManager.events.filterIsInstance<AdEvent.Clicked>().collect { click ->
 - With reuse on, a kept ad that moves to another slot keeps its `adInstanceId` and its
   `responseInfo`.
 
+## Telemetry
+
+`adManager.loadTelemetry` reports what the SDK asked the network for, and which loaded ads were
+never shown. Native entries have `format = AdFormat.Native`.
+
+```kotlin
+adManager.loadTelemetry.collect { signal ->
+    if (signal.format != AdFormat.Native) return@collect
+    when (signal) {
+        is AdLoadTelemetry.RequestFinished -> analytics.request(signal.placementId, signal.outcome, signal.duration)
+        is AdLoadTelemetry.NativeAdDiscarded -> analytics.unshown(signal.placementId, signal.reason)
+        else -> Unit
+    }
+}
+```
+
+- One `RequestStarted` and `RequestFinished` pair is one call to the platform layer. Each retry is
+  its own pair. A `Sequential` call that loads several slots at once sends one request per ad under
+  a single pair; a `GoogleOnly` pair is one multi-ad request.
+- The origin is `AdLoadOrigin.NativeSlot`: the session key, and `visible`, which is true when the
+  slot was on screen at the time its load was queued and false for a prefetch.
+- `NativeAdDiscarded` reports a loaded ad destroyed without an impression, click or paid event, at
+  most once per ad, with a `NativeAdDiscardReason` such as `SlotLeft`, `Expired` or
+  `NotWantedOnArrival`. Ads the platform layer destroys itself because the load was cancelled or
+  timed out before it could hand them over are not reported.
+- A slot that takes a kept ad, or waits for consent, reports nothing, because nothing was requested.
+
 ## Layout DSL and media
 
 Build custom layouts once with `remember`; DSL nodes are functions with named arguments, and

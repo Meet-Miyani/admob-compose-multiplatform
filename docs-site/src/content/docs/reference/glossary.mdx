@@ -84,7 +84,7 @@ Several types describe a load. Each one answers a different question.
 | The state to draw in your UI | `controller.loadState`, an `AdLoadState` |
 | The result of one `load()` call | The `AdLoadState` that `load()` returns |
 | An app-wide stream for analytics, every format | `adManager.events`: `AdEvent.Loaded` and `AdEvent.LoadFailed` |
-| Each request's timing, origin and outcome, full-screen formats only | `adManager.loadTelemetry`: `AdLoadTelemetry` with an `AdRequestOutcome` |
+| Each request's timing, origin and outcome, full-screen and native | `adManager.loadTelemetry`: `AdLoadTelemetry` with an `AdRequestOutcome` |
 | What a `show()` call did | The `AdShowResult` that `show()` returns |
 
 ## Switches you set

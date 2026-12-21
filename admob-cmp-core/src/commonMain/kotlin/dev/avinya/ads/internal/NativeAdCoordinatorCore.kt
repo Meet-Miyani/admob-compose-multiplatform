@@ -6,8 +6,14 @@ import dev.avinya.ads.AdAttemptResult
 import dev.avinya.ads.AdError
 import dev.avinya.ads.AdErrorCode
 import dev.avinya.ads.AdEvent
+import dev.avinya.ads.AdFormat
+import dev.avinya.ads.AdLoadOrigin
+import dev.avinya.ads.AdLoadTelemetry
 import dev.avinya.ads.AdLogger
 import dev.avinya.ads.AdPlacement
+import dev.avinya.ads.AdRequestOutcome
+import dev.avinya.ads.AdResponseInfo
+import dev.avinya.ads.NativeAdDiscardReason
 import dev.avinya.ads.INTERNAL_LOAD_ERROR_CODE
 import dev.avinya.ads.isRetryableLoadFailure
 import dev.avinya.ads.retryAdLoad
@@ -24,11 +30,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Shared with [NativeAdManagerImpl.dormantHandleLocked], which enforces the same two rules
@@ -119,6 +130,10 @@ internal class NativeAdCoordinatorCore<A : Any>(
     private val canRequestAds: () -> Boolean = { true },
     private val eventSink: (AdEvent) -> Unit = {},
     reuseUnshownAds: Boolean = false,
+    // AdManager.loadTelemetry. Called only with [lock] released.
+    private val telemetry: FullScreenLoadTelemetrySink = FullScreenLoadTelemetrySink.None,
+    // Clock for request durations. Monotonic, unlike [clock], which is wall time.
+    private val requestTimeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val lock = FullScreenStateLock()
     private val governor = NativeAdGovernor(memoryPolicy)
@@ -221,9 +236,13 @@ internal class NativeAdCoordinatorCore<A : Any>(
          */
         val events = mutableListOf<AdEvent>()
 
+        /** Load telemetry, collected under [lock] for the same reason as [events]. */
+        val signals = mutableListOf<AdLoadTelemetry>()
+
         fun run() {
             cancel.distinct().forEach { it.cancel() }
             destroy.distinct().forEach(platform::destroy)
+            signals.forEach(telemetry.emit)
             // Platform loads settle asynchronously. Notify only after all work that
             // escaped the coordinator lock, so observers can safely obtain the
             // authoritative governor/session snapshot without lock recursion.
@@ -335,7 +354,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
      * per screen and never closes them cannot grow this without bound; past it the oldest ends.
      */
     private fun parkLocked(key: String, holder: SessionHolder, effects: Effects) {
-        applySessionMutationLocked(holder, holder.core.purgeRecords(), effects)
+        applySessionMutationLocked(holder, holder.core.purgeRecords(), effects, NativeAdDiscardReason.SessionEnded)
         schedulers.values.toList().forEach { it.cancelForSessionLocked(key, effects) }
         parked[key] = holder
         while (parked.size > memoryPolicy.maxSessionRecords) {
@@ -361,7 +380,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
         parked.remove(key)?.let { it.core.close(); return }
         val holder = sessions.remove(key) ?: return
         inactiveOrder.remove(key)
-        applySessionMutationLocked(holder, holder.core.close(), effects, poolable = true)
+        applySessionMutationLocked(holder, holder.core.close(), effects, NativeAdDiscardReason.SessionEnded, poolable = true)
         schedulers.values.toList().forEach { it.cancelForSessionLocked(key, effects) }
         cleanupSchedulersLocked()
     }
@@ -430,7 +449,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             // Bumped first, so whatever a running or cancelled load still returns is destroyed on arrival.
             placementGenBumpAll()
             schedulers.values.toList().forEach { it.purgeLocked(effects) }
-            destroyAllRecordsLocked(effects)
+            destroyAllRecordsLocked(effects, NativeAdDiscardReason.Cleared)
             sessions.values.forEach { resetSession(it.core) }
             cleanupSchedulersLocked()
             reconsiderDeferredLocked(effects)
@@ -451,7 +470,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 holder.active = true
                 inactiveOrder.remove(sessionKey)
             }
-            applySessionMutationLocked(holder, holder.core.updateWindow(window), effects, poolable = true)
+            applySessionMutationLocked(holder, holder.core.updateWindow(window), effects, NativeAdDiscardReason.SlotLeft, poolable = true)
             effects
         }
         effects.run()
@@ -474,7 +493,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 holder.active = true
                 inactiveOrder.remove(sessionKey)
             }
-            applySessionMutationLocked(holder, holder.core.updateWindow(window), effects, poolable = true)
+            applySessionMutationLocked(holder, holder.core.updateWindow(window), effects, NativeAdDiscardReason.SlotLeft, poolable = true)
             true to effects
         }
         effects.run()
@@ -487,7 +506,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
             tickLocked(effects)
             sessions[sessionKey]?.let { holder ->
                 holder.core.recordIdFor(slotKey)?.let { recordId ->
-                    applySessionMutationLocked(holder, holder.core.setMounted(slotKey, recordId, mounted), effects)
+                    applySessionMutationLocked(
+                        holder,
+                        holder.core.setMounted(slotKey, recordId, mounted),
+                        effects,
+                        NativeAdDiscardReason.SlotLeft,
+                    )
                     governor.setMounted(recordId, mounted)
                 }
                 holder.lastActive = nowLocked()
@@ -502,7 +526,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             val effects = Effects()
             tickLocked(effects)
             sessions[sessionKey]?.let { holder ->
-                applySessionMutationLocked(holder, holder.core.deactivate(), effects, poolable = true)
+                applySessionMutationLocked(holder, holder.core.deactivate(), effects, NativeAdDiscardReason.SessionEnded, poolable = true)
                 holder.active = false
                 inactiveOrder.remove(sessionKey)
                 inactiveOrder[sessionKey] = nowLocked()
@@ -519,7 +543,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             val effects = Effects()
             tickLocked(effects)
             currentHolderLocked(sessionKey, sessionGeneration)?.let { holder ->
-                applySessionMutationLocked(holder, holder.core.deactivate(), effects, poolable = true)
+                applySessionMutationLocked(holder, holder.core.deactivate(), effects, NativeAdDiscardReason.SessionEnded, poolable = true)
                 holder.active = false
                 inactiveOrder.remove(sessionKey)
                 inactiveOrder[sessionKey] = nowLocked()
@@ -552,7 +576,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
         if (entry.rendererId != null && entry.rendererId != rendererId) return@withLock null
         entry.rendererId = rendererId
         entry.everRendered = true
-        applySessionMutationLocked(holder, holder.core.setMounted(slotKey, recordId, true), Effects())
+        applySessionMutationLocked(holder, holder.core.setMounted(slotKey, recordId, true), Effects(), NativeAdDiscardReason.SlotLeft)
         governor.setMounted(recordId, true)
         NativeAdRenderRecord(recordId, entry.info.adInstanceId, entry.ad, entry.mediaInfo)
     }
@@ -578,7 +602,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 return@withLock effects
             }
             entry.rendererId = null
-            applySessionMutationLocked(holder, holder.core.setMounted(slotKey, recordId, false), effects)
+            applySessionMutationLocked(holder, holder.core.setMounted(slotKey, recordId, false), effects, NativeAdDiscardReason.SlotLeft)
             governor.setMounted(recordId, false)
             // An unmounted record becomes an eviction candidate, so demand blocked at the hard
             // cap may now be satisfiable.
@@ -608,7 +632,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
             result.cancelledReservations.forEach(::settleCancelledReservationLocked)
             // freesCapacity = false: a trim exists to LOWER the footprint, so re-offering the
             // capacity it just reclaimed would undo the trim in the same locked section.
-            result.retiredRecordIds.forEach { removeRecordLocked(it, effects, freesCapacity = false) }
+            result.retiredRecordIds.forEach {
+                removeRecordLocked(it, effects, NativeAdDiscardReason.MemoryPressure, freesCapacity = false)
+            }
             effects
         }
         effects.run()
@@ -655,7 +681,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
         val effects = lock.withLock {
             val effects = Effects()
             reuseUnshownAds = enabled
-            if (!enabled) spares.values.flatten().toList().forEach { removeRecordLocked(it, effects) }
+            if (!enabled) spares.values.flatten().toList().forEach { removeRecordLocked(it, effects, NativeAdDiscardReason.Cleared) }
             reconsiderDeferredLocked(effects)
             effects
         }
@@ -699,11 +725,11 @@ internal class NativeAdCoordinatorCore<A : Any>(
             val owner = entry.owner
             val holder = owner?.let { sessions[it.sessionKey] }
             val demand = owner?.let { holder?.core?.expireSlot(it.slotKey) }
-            removeRecordLocked(recordId, effects)
+            removeRecordLocked(recordId, effects, NativeAdDiscardReason.Expired)
             // The reload demand is submitted to the right placement
             // scheduler so the platform call is reissued.
             if (holder != null && demand != null && demand.demands.isNotEmpty()) {
-                applySessionMutationLocked(holder, demand, effects)
+                applySessionMutationLocked(holder, demand, effects, NativeAdDiscardReason.Expired)
             }
         }
     }
@@ -711,13 +737,15 @@ internal class NativeAdCoordinatorCore<A : Any>(
     /** Spares past their reuse cutoff can no longer be handed out. */
     private fun sweepAgedSparesLocked(now: Instant, effects: Effects) {
         spares.values.flatten().filter { now >= usableUntil(records.getValue(it)) }
-            .forEach { removeRecordLocked(it, effects) }
+            .forEach { removeRecordLocked(it, effects, NativeAdDiscardReason.Expired) }
     }
 
     private fun applySessionMutationLocked(
         holder: SessionHolder,
         mutation: NativeAdSessionMutation,
         effects: Effects,
+        // Why the ads in [mutation] are being let go.
+        reason: NativeAdDiscardReason,
         // True only where a session lets go of a slot it no longer needs: a window change, a
         // deactivation, or the app closing it. Expiry, reaping, purges and renderer release stay false.
         poolable: Boolean = false,
@@ -728,7 +756,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             }
         }
         mutation.reclassifications.forEach { governor.reclassify(it.recordId, it.priority) }
-        mutation.retireRecordIds.forEach { retireLocked(it, effects, poolable) }
+        mutation.retireRecordIds.forEach { retireLocked(it, effects, reason, poolable) }
         submitDemand(holder, mutation, effects)
     }
 
@@ -755,8 +783,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
      * corresponding metadata. Called from [clear], [onConsentRevoked],
      * and the inactive-session reap path in [tickLocked].
      */
-    private fun destroyAllRecordsLocked(effects: Effects) {
-        records.keys.toList().forEach { removeRecordLocked(it, effects) }
+    private fun destroyAllRecordsLocked(effects: Effects, reason: NativeAdDiscardReason) {
+        records.keys.toList().forEach { removeRecordLocked(it, effects, reason) }
     }
 
     /** A spare may be handed out only during the first three quarters of its TTL, so it can still be shown in time. */
@@ -768,12 +796,17 @@ internal class NativeAdCoordinatorCore<A : Any>(
      * never reported an impression, click or paid event, and is young enough becomes a spare for
      * its placement. Anything else is destroyed as before.
      */
-    private fun retireLocked(recordId: NativeAdRecordId, effects: Effects, poolable: Boolean) {
+    private fun retireLocked(
+        recordId: NativeAdRecordId,
+        effects: Effects,
+        reason: NativeAdDiscardReason,
+        poolable: Boolean,
+    ) {
         val record = records[recordId] ?: return
         if (poolable && isPoolableLocked(record)) {
             poolLocked(recordId, record, effects)
         } else {
-            removeRecordLocked(recordId, effects)
+            removeRecordLocked(recordId, effects, reason)
         }
     }
 
@@ -790,7 +823,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
         pool += recordId
         pool.sortBy { records.getValue(it).loadedAt }
         AdLogger.d("Native spare kept. placement=${record.placementId} spares=${pool.size}")
-        while (pool.size > MAX_SPARES_PER_PLACEMENT) removeRecordLocked(pool.first(), effects)
+        while (pool.size > MAX_SPARES_PER_PLACEMENT) {
+            removeRecordLocked(pool.first(), effects, NativeAdDiscardReason.SpareLimit)
+        }
         // A new spare is supply that deferred demand can adopt, and speculative demand may evict it
         // to make room, so it must wake reconsiderDeferredLocked like any freed capacity.
         effects.capacityFreed = true
@@ -806,7 +841,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
         // Drop spares too old to be shown in time, and any that reported an impression, click or
         // paid event while kept: showing those again earns nothing.
         spares[entry.placement]?.filter { val record = records.getValue(it); record.impressed || now >= usableUntil(record) }
-            ?.forEach { removeRecordLocked(it, effects) }
+            ?.forEach { removeRecordLocked(it, effects, NativeAdDiscardReason.Expired) }
         val recordId = spares[entry.placement]?.firstOrNull() ?: return false
         val record = records.getValue(recordId)
         if (!holder.core.recordAdmitted(entry.key, recordId, record.mediaInfo, record.info, entry.generation)) return false
@@ -830,9 +865,14 @@ internal class NativeAdCoordinatorCore<A : Any>(
     private fun removeRecordLocked(
         recordId: NativeAdRecordId,
         effects: Effects,
+        reason: NativeAdDiscardReason,
         freesCapacity: Boolean = true,
     ) {
         val entry = records.remove(recordId) ?: return
+        if (!entry.impressed) {
+            val response = entry.info.responseInfo
+            effects.signals += discardSignal(entry.placementId, entry.loadedAt, nowLocked(), reason, response)
+        }
         if (entry.owner == null) {
             spares[entry.placement]?.let { pool ->
                 pool.remove(recordId)
@@ -850,6 +890,24 @@ internal class NativeAdCoordinatorCore<A : Any>(
         // for by the reservation that triggered it.
         if (freesCapacity) effects.capacityFreed = true
         cleanupSchedulersLocked()
+    }
+
+    private fun discardSignal(
+        placementId: String,
+        loadedAt: Instant,
+        discardedAt: Instant,
+        reason: NativeAdDiscardReason,
+        responseInfo: AdResponseInfo?,
+    ) = AdLoadTelemetry.NativeAdDiscarded(placementId, AdFormat.Native, loadedAt, discardedAt, reason, responseInfo)
+
+    /** The report for an ad that arrived and is destroyed without ever becoming a record. */
+    private fun discardedOnArrival(placement: AdPlacement, ad: A, now: Instant) = discardSignal(
+        placement.id, now, now, NativeAdDiscardReason.NotWantedOnArrival, platform.responseInfo(ad),
+    )
+
+    private fun destroyOnArrivalLocked(placement: AdPlacement, ad: A, effects: Effects) {
+        effects.signals += discardedOnArrival(placement, ad, nowLocked())
+        effects.destroy += ad
     }
 
     private fun cleanupSchedulersLocked() {
@@ -1064,6 +1122,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 // Spare-priority permits for ads whose slots were cancelled while they loaded, by
                 // batch index. Every exit below consumes or releases them.
                 var sparePermits = emptyMap<Int, NativeAdLoadReservation>()
+                // The latest platform call's telemetry. Every call reports exactly one outcome.
+                var request: RequestTracker? = null
+                var requests = 0
                 try {
                     var attempted = false
                     val result = withTimeoutOrNull(placement.timeoutPolicy.loadTimeout) {
@@ -1073,16 +1134,10 @@ internal class NativeAdCoordinatorCore<A : Any>(
                             else if (attempted && isLaunchAbandoned(launchedPairs)) AdAttemptResult.Failure(AdError.message("Native ad load was abandoned."))
                             else {
                                 attempted = true
-                                try {
+                                val started = startRequest(launchedPairs.first().entry, requested.holder.core.key, ++requests)
+                                request = started
+                                requestAds(started) {
                                     undelivered.capture(platform.load(placement, grantedCount, genAtSubmit))
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Throwable) {
-                                    AdAttemptResult.Failure(
-                                        AdError.message(
-                                            failure.message ?: "Native ad platform load failed unexpectedly.",
-                                        ),
-                                    )
                                 }
                             }
                         }
@@ -1114,7 +1169,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                             return@launch
                         }
                     }
-                    handleResult(launchedPairs, genAtSubmit, result, sparePermits)
+                    handleResult(launchedPairs, genAtSubmit, result, sparePermits, request)
                 } catch (cancelled: CancellationException) {
                     handleCancelled(launchedPairs, genAtSubmit, sparePermits.values)
                     throw cancelled
@@ -1123,7 +1178,13 @@ internal class NativeAdCoordinatorCore<A : Any>(
                     // here because nothing else holds it: the governor counts permits, not
                     // platform objects, so an undestroyed batch is a pure leak that also keeps
                     // its ads registered in the platform's placement map.
-                    undelivered.take()?.ads?.forEach(platform::destroy)
+                    undelivered.take()?.ads?.forEach { ad ->
+                        val report = discardedOnArrival(placement, ad, clock())
+                        platform.destroy(ad)
+                        telemetry.emit(report)
+                    }
+                    // Still open only for a call that answered with ads none of which were kept.
+                    request?.finish(AdRequestOutcome.Discarded)?.let(telemetry.emit)
                 }
             }
         }
@@ -1164,7 +1225,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 // Consume both retired records and cancelled reservations
                 // from the decision — they are the platform objects /
                 // permits the prior call already accounted for.
-                decision.retiredRecordIds.forEach { removeRecordLocked(it, effects, freesCapacity = false) }
+                decision.retiredRecordIds.forEach {
+                    removeRecordLocked(it, effects, NativeAdDiscardReason.CapacityEvicted, freesCapacity = false)
+                }
                 // Same settlement as the memory-pressure path, through one helper. These two
                 // sites handled the identical event differently for a while — this one
                 // correctly, the other not at all — which is exactly the divergence that made
@@ -1184,6 +1247,70 @@ internal class NativeAdCoordinatorCore<A : Any>(
             return grantedPairs
         }
 
+        private fun unfilledBatchError(): AdError = AdError(
+            code = INTERNAL_LOAD_ERROR_CODE,
+            message = "Native ad batch completed without filling every reserved slot.",
+        )
+
+        /**
+         * Runs one platform call, reporting how it ended unless it answered with ads: whether those
+         * were kept is only known once the caller has tried to admit them.
+         */
+        private suspend fun requestAds(
+            request: RequestTracker?,
+            load: suspend () -> AdAttemptResult<NativeAdPlatformBatch<A>>,
+        ): AdAttemptResult<NativeAdPlatformBatch<A>> {
+            val answer = try {
+                load()
+            } catch (timeout: TimeoutCancellationException) {
+                request?.finish(AdRequestOutcome.TimedOut)?.let(telemetry.emit)
+                throw timeout
+            } catch (cancelled: CancellationException) {
+                request?.finish(AdRequestOutcome.Cancelled)?.let(telemetry.emit)
+                throw cancelled
+            } catch (failure: Throwable) {
+                AdAttemptResult.Failure(AdError.message(failure.message ?: "Native ad platform load failed unexpectedly."))
+            }
+            if (answer is AdAttemptResult.Failure) {
+                request?.finish(AdRequestOutcome.Failed(answer.error))?.let(telemetry.emit)
+            }
+            return answer
+        }
+
+        /**
+         * Null when the job is already cancelled: the platform call throws before it sends anything.
+         * That happens when a slot leaves before this load's first dispatch.
+         */
+        private suspend fun startRequest(entry: SlotDemandEntry, sessionKey: String, attempt: Int): RequestTracker? {
+            if (!currentCoroutineContext().isActive) return null
+            val requestId = telemetry.nextRequestId()
+            val origin = AdLoadOrigin.NativeSlot(sessionKey, entry.demandClass == NativeAdDemandClass.Visible)
+            telemetry.emit(AdLoadTelemetry.RequestStarted(placementId, AdFormat.Native, requestId, origin, attempt))
+            return RequestTracker(requestId, origin, attempt, requestTimeSource.markNow())
+        }
+
+        /**
+         * One platform call's open outcome. Touched only by the loading coroutine, so a plain flag
+         * is enough to report exactly once.
+         */
+        private inner class RequestTracker(
+            private val requestId: Long,
+            private val origin: AdLoadOrigin,
+            private val attempt: Int,
+            private val startedAt: TimeMark,
+        ) {
+            private var reported = false
+
+            /** The report to send, or null when this call already reported. */
+            fun finish(outcome: AdRequestOutcome): AdLoadTelemetry.RequestFinished? {
+                if (reported) return null
+                reported = true
+                return AdLoadTelemetry.RequestFinished(
+                    placementId, AdFormat.Native, requestId, origin, attempt, startedAt.elapsedNow(), outcome,
+                )
+            }
+        }
+
         private fun isGenerationCurrent(submittedGen: Long): Boolean = lock.withLock {
             generation == submittedGen && schedulers[placementId] === this
         }
@@ -1201,6 +1328,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             submittedGen: Long,
             result: AdAttemptResult<NativeAdPlatformBatch<A>>,
             sparePermits: Map<Int, NativeAdLoadReservation>,
+            request: RequestTracker?,
         ) {
             val effects = lock.withLock {
                 val effects = Effects()
@@ -1209,7 +1337,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
             val stale = submittedGen != currentGen
             if (stale) {
                 if (result is AdAttemptResult.Success) {
-                    effects.destroy += result.value.ads
+                    val placement = launchedPairs.first().entry.placement
+                    result.value.ads.forEach { destroyOnArrivalLocked(placement, it, effects) }
                 }
                 releaseSparePermitsLocked(sparePermits.values, effects)
                 releaseReservationsLocked(effects)
@@ -1218,7 +1347,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 return@withLock effects
             }
             when (result) {
-                is AdAttemptResult.Success -> handleSuccess(launchedPairs, result.value, effects, sparePermits)
+                is AdAttemptResult.Success -> handleSuccess(launchedPairs, result.value, effects, sparePermits, request)
                 is AdAttemptResult.Failure -> {
                     releaseSparePermitsLocked(sparePermits.values, effects)
                     handleFailure(launchedPairs, result.error, effects)
@@ -1295,7 +1424,8 @@ internal class NativeAdCoordinatorCore<A : Any>(
                         reservationOwners[pair.reservation.id]?.let { failSlotLocked(it, pair.entry.generation, error, effects) }
                     }
                 }
-                effects.destroy += ads
+                val placement = launchedPairs.first().entry.placement
+                ads.forEach { destroyOnArrivalLocked(placement, it, effects) }
                 releaseSparePermitsLocked(sparePermits, effects)
                 currentJob = null
                 releaseReservationsLocked(effects)
@@ -1311,8 +1441,11 @@ internal class NativeAdCoordinatorCore<A : Any>(
             result: NativeAdPlatformBatch<A>,
             effects: Effects,
             sparePermits: Map<Int, NativeAdLoadReservation>,
+            request: RequestTracker?,
         ) {
             val ads = result.ads
+            // Records this call created. A later one may push an earlier one out of the spare pool.
+            val keptIds = mutableListOf<NativeAdRecordId>()
             launchedPairs.forEachIndexed { index, pair ->
                 val ad = ads.getOrNull(index)
                 if (ad == null) {
@@ -1325,7 +1458,9 @@ internal class NativeAdCoordinatorCore<A : Any>(
                     val permit = sparePermits[index]
                     if (permit == null || !keepLateArrivalLocked(permit, pair, ad, effects)) {
                         if (reuseUnshownAds) AdLogger.d("Native late arrival dropped. placement=$placementId permit=${permit != null}")
-                        effects.destroy += ad
+                        destroyOnArrivalLocked(pair.entry.placement, ad, effects)
+                    } else {
+                        keptIds += permit.id
                     }
                     return@forEachIndexed
                 }
@@ -1339,15 +1474,26 @@ internal class NativeAdCoordinatorCore<A : Any>(
                     }
                     if (admittedOwner == null || !admitLocked(admittedOwner, entry, recordId, ad, effects)) {
                         governor.retire(recordId)
-                        effects.destroy += ad
+                        destroyOnArrivalLocked(entry.placement, ad, effects)
+                    } else {
+                        keptIds += recordId
                     }
                 } catch (e: IllegalStateException) {
                     reservationOwners.remove(reservation.id)
-                    effects.destroy += ad
+                    destroyOnArrivalLocked(entry.placement, ad, effects)
                 }
             }
-            ads.drop(launchedPairs.size).forEach { effects.destroy += it }
+            ads.drop(launchedPairs.size).forEach {
+                destroyOnArrivalLocked(launchedPairs.first().entry.placement, it, effects)
+            }
             activeReservations.removeAll { active -> launchedPairs.any { it.reservation === active.reservation } }
+            val kept = keptIds.firstNotNullOfOrNull { records[it] }
+            val outcome = when {
+                kept != null -> AdRequestOutcome.Loaded(kept.info.responseInfo)
+                ads.isEmpty() -> AdRequestOutcome.Failed(result.unfilledError ?: unfilledBatchError())
+                else -> AdRequestOutcome.Discarded
+            }
+            request?.finish(outcome)?.let { effects.signals += it }
         }
 
         /**
@@ -1410,10 +1556,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             if (!isPairLiveLocked(pair)) return
             val reservation = pair.reservation
             val owner = reservationOwners[reservation.id]
-            val error = suppliedError ?: AdError(
-                code = INTERNAL_LOAD_ERROR_CODE,
-                message = "Native ad batch completed without filling every reserved slot.",
-            )
+            val error = suppliedError ?: unfilledBatchError()
             if (owner?.reservation === reservation && owner.slotGeneration == pair.entry.generation) {
                 failSlotLocked(owner, pair.entry.generation, error, effects)
             }

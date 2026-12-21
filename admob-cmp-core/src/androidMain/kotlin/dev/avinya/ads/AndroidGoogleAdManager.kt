@@ -62,6 +62,7 @@ internal class AndroidGoogleAdManager(
         // remove -- so a dropped native event was silent, precisely where batching makes bursts
         // most likely.
         eventSink = { mutableEvents.emitOrLogDrop(it, "NativeAds") },
+        telemetry = loadTelemetrySink,
     )
     override val nativeAds: NativeAdManager = nativeManager
 

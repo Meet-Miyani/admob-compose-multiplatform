@@ -241,8 +241,9 @@ LaunchedEffect(Unit) { coordinator.start(this) }
 The foreground reported as the app starts (no background before it) is not a return: it neither
 shows nor loads, on both platforms. `preloadOnStart` is the only load before the first return. A
 `showOnColdStart` ad that misses `coldStartTimeout` is kept for the next qualifying return, never
-shown late. `adManager.loadTelemetry` reports each full-screen ad request (origin, duration, outcome)
-and each cached ad that expired unseen; tag your own loads with `withContext(AdLoadTag("…"))`.
+shown late. `adManager.loadTelemetry` reports each full-screen and native ad request (origin, duration, outcome),
+each cached full-screen ad that expired unseen and each native ad discarded unshown
+(`NativeAdDiscarded`); tag your own full-screen loads with `withContext(AdLoadTag("…"))`.
 
 ## Consent / privacy options
 

@@ -36,6 +36,15 @@ release is **2.8.0**.
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
 
+## Unreleased
+
+Merged to `master` and not yet published. Nothing below resolves from Maven Central
+yet; the current release is still 2.8.0.
+
+### Added
+
+**Native ad requests and discarded native ads on `AdManager.loadTelemetry`.** Each native load now reports `RequestStarted` and `RequestFinished` with `format = AdFormat.Native` and the new origin `AdLoadOrigin.NativeSlot` (session key, and whether the slot was on screen). A loaded native ad destroyed without an impression, click or paid event reports the new `AdLoadTelemetry.NativeAdDiscarded` with a `NativeAdDiscardReason`. Loading, caching and which ads are shown do not change. If your code counts every `RequestFinished`, it now counts native requests too: filter on `format` to keep full-screen numbers apart.
+
 ## 2.8.0
 
 Native ad layout fixes on iOS, Android and in the preview, and one deprecation. No public

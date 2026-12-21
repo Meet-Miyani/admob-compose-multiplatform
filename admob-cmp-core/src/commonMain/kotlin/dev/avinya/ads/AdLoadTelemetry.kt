@@ -9,17 +9,19 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Per-request load telemetry and cache expiry for full-screen formats (interstitial, rewarded,
- * rewarded interstitial and app open).
+ * Per-request load telemetry for full-screen formats (interstitial, rewarded, rewarded
+ * interstitial and app open) and native ads, plus the loaded ads that were never shown.
  *
  * [AdEvent] reports what happened to an ad. This reports what the SDK asked the ad network for:
- * every request it sent to the Google Mobile Ads SDK for these formats, with how long it took and
- * how it ended, and every cached ad that expired without being shown. Ad networks count an expired
- * ad as filled, so expiries lower the show rate without any other trace.
+ * every request it sent to the Google Mobile Ads SDK, with how long it took and how it ended,
+ * every cached full-screen ad that expired without being shown ([CachedAdExpired]), and every
+ * native ad destroyed unshown ([NativeAdDiscarded]). Ad networks count such an ad as filled, so
+ * these lower the show rate without any other trace.
  *
- * Native ads are not reported here. Each native load is reported as [AdEvent.Loaded] or
- * [AdEvent.LoadFailed] on [AdManager.events], and the ad each slot holds, with its response info,
- * is in [dev.avinya.ads.nativead.NativeAdSession.adInfo].
+ * Native loads report [RequestStarted] and [RequestFinished] with `format = AdFormat.Native`, one
+ * pair per call to the platform layer. For a `Sequential` placement, a call for one ad is one
+ * network request; a call that loads several slots at once sends one request per ad under a single
+ * pair. For a `GoogleOnly` placement one pair covers one multi-ad request.
  *
  * A hot stream, like [AdManager.events]: an entry nobody is collecting is dropped.
  *
@@ -37,6 +39,8 @@ public sealed interface AdLoadTelemetry {
      *
      * A `load()` answered from the cache, one that waited for another load of the same slot and
      * then found it full, and one refused by the consent gate send nothing and report nothing.
+     * A native load refused by the consent gate, or dropped before it reached the platform,
+     * reports nothing either.
      */
     public data class RequestStarted(
         override val placementId: String,
@@ -44,7 +48,7 @@ public sealed interface AdLoadTelemetry {
         /** Unique for this process; [RequestFinished] carries the same value. */
         val requestId: Long,
         val origin: AdLoadOrigin,
-        /** 1 for the first attempt of a `load()`, 2 for its first retry, and so on. */
+        /** 1 for the first attempt of a load, 2 for its first retry, and so on. */
         val attempt: Int,
     ) : AdLoadTelemetry
 
@@ -74,6 +78,54 @@ public sealed interface AdLoadTelemetry {
         val expiredAt: Instant,
         val responseInfo: AdResponseInfo?,
     ) : AdLoadTelemetry
+
+    /**
+     * A loaded native ad was destroyed without having reported an impression, click or paid
+     * event. At most once per ad.
+     *
+     * For an ad destroyed as it arrived, [loadedAt] and [discardedAt] are both the moment it was
+     * destroyed. Not reported: ads the platform layer destroys itself because the load was
+     * cancelled or timed out before it could hand them over.
+     */
+    public data class NativeAdDiscarded(
+        override val placementId: String,
+        override val format: AdFormat,
+        val loadedAt: Instant,
+        val discardedAt: Instant,
+        val reason: NativeAdDiscardReason,
+        val responseInfo: AdResponseInfo?,
+    ) : AdLoadTelemetry
+}
+
+/**
+ * Why a loaded native ad was destroyed without being shown.
+ *
+ * New values may be added in minor releases. Include an `else` branch when you switch on it.
+ */
+public enum class NativeAdDiscardReason {
+    /** It reached its TTL, or, kept as a spare, grew too old to be handed to another slot. */
+    Expired,
+
+    /** The window no longer wanted the slot that held it. */
+    SlotLeft,
+
+    /** Its session was deactivated, closed, or reaped while inactive. */
+    SessionEnded,
+
+    /** A memory warning trimmed it. */
+    MemoryPressure,
+
+    /** It was removed at the capacity limit to make room for another load. */
+    CapacityEvicted,
+
+    /** It was a spare, and the placement already held as many spares as it keeps. */
+    SpareLimit,
+
+    /** `NativeAdManager.clear()`, a consent or request-configuration purge, or reuse turned off. */
+    Cleared,
+
+    /** It arrived but could not be given to a slot or kept as a spare. */
+    NotWantedOnArrival,
 }
 
 /**
@@ -91,12 +143,12 @@ public sealed interface AdRequestOutcome {
     /** The placement's `loadTimeout` passed before the platform SDK answered. */
     public data object TimedOut : AdRequestOutcome
 
-    /** The caller was cancelled before the platform SDK answered. */
+    /** The caller, or the native load, was cancelled before the platform SDK answered. */
     public data object Cancelled : AdRequestOutcome
 
     /**
-     * An ad arrived but could not be kept — the cache was already full, the slot was cleared, or
-     * the caller went away as it arrived — and was destroyed.
+     * An ad arrived but could not be kept — the cache was already full, the slot was cleared or no
+     * longer wanted, or the caller went away as it arrived — and was destroyed.
      */
     public data object Discarded : AdRequestOutcome
 }
@@ -118,6 +170,13 @@ public sealed interface AdLoadOrigin {
 
     /** `AppOpenAdCoordinator` loading after a return to the foreground. */
     public data object AppOpenAfterReturn : AdLoadOrigin
+
+    /**
+     * A native session loading for a slot. [visible] is true when the slot was on screen at the
+     * time its load was queued, false for a prefetch. A call that loads several slots reports the
+     * first of them.
+     */
+    public data class NativeSlot(val sessionKey: String, val visible: Boolean) : AdLoadOrigin
 }
 
 /**
@@ -137,8 +196,7 @@ public class AdLoadTag(public val value: String) : AbstractCoroutineContextEleme
 }
 
 /**
- * Per-request load telemetry and cache expiry for this manager's full-screen formats. See
- * [AdLoadTelemetry].
+ * Load telemetry for this manager's full-screen formats and native ads. See [AdLoadTelemetry].
  *
  * An extension over an internal capability rather than a member, so [AdManager] gains no
  * abstract member. A manager without the capability ([NoOpAdManager], or a custom one) never
