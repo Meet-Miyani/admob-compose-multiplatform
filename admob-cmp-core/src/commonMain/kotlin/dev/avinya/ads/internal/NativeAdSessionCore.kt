@@ -35,6 +35,14 @@ internal data class RecordReclassification(
     val priority: NativeAdPriority,
 )
 
+/** What a slot waiting on a load wants now, as opposed to when the load was demanded. */
+internal data class LiveDemand(
+    val band: NativeAdBand,
+    val demandClass: NativeAdDemandClass,
+    val priority: NativeAdPriority,
+    val viewportRank: Int,
+)
+
 /** All effects which the coordinator must apply after mutating a session. */
 internal data class NativeAdSessionMutation(
     val demands: List<SlotDemandEntry> = emptyList(),
@@ -300,8 +308,22 @@ internal class NativeAdSessionCore(
     fun slotGenerationFor(slotKey: String): Long? = slots[slotKey]?.generation
 
     /**
+     * The current demand of the slot waiting on load [generation], or null once nothing waits for
+     * that load: the session is inactive or closed, or the slot is gone, unwanted or settled.
+     */
+    fun liveDemand(slotKey: String, generation: Long): LiveDemand? {
+        if (closed || !active) return null
+        val entry = slots[slotKey] ?: return null
+        if (!entry.desired || entry.inFlight != generation) return null
+        return LiveDemand(entry.band, demandFor(entry.band), priorityFor(entry.band), entry.viewportRank)
+    }
+
+    /**
      * Issues load demand for every desired slot that has neither a record nor a load in flight,
      * up to [NativeAdSessionPolicy.maxRetainedAds].
+     *
+     * A slot behind the viewport keeps an ad it holds but never causes a new request; it is
+     * demanded again when it returns to the visible or prefetch band.
      *
      * A slot whose last attempt **failed** is deliberately skipped. Window updates arrive once per
      * viewport change — during a scroll, once per frame — and a failed slot otherwise satisfies
@@ -333,7 +355,8 @@ internal class NativeAdSessionCore(
         val demands = mutableListOf<SlotDemandEntry>()
         for ((slotKey, entry) in slots.entries.sortedBy { it.value.viewportRank }) {
             if (!entry.desired || entry.lastError != null || entry.recordId != null ||
-                entry.inFlight != null || occupied >= policy.maxRetainedAds
+                entry.inFlight != null || entry.band == NativeAdBand.RetainBehind ||
+                occupied >= policy.maxRetainedAds
             ) continue
             val generation = nextGeneration++
             entry.generation = generation; entry.inFlight = generation; entry.lastError = null; occupied++

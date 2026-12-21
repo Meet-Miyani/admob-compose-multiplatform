@@ -53,9 +53,10 @@ class NativeAdSessionCoreTest {
         val mutation = core.updateWindow(NativeAdWindow(
             visible = listOf(slot("visible")), prefetchAhead = listOf(slot("ahead")), retainBehind = listOf(slot("behind")),
         ))
-        assertEquals(listOf("visible", "ahead", "behind"), mutation.demands.map { it.key })
-        assertEquals(listOf(NativeAdBand.Visible, NativeAdBand.PrefetchAhead, NativeAdBand.RetainBehind), mutation.demands.map { it.band })
-        assertEquals(listOf(NativeAdPriority.ActiveReadyAhead, NativeAdPriority.Speculative, NativeAdPriority.ActiveRetainedBehind), mutation.demands.map { it.admittedPriority })
+        assertEquals(listOf("visible", "ahead"), mutation.demands.map { it.key })
+        assertEquals(listOf(NativeAdBand.Visible, NativeAdBand.PrefetchAhead), mutation.demands.map { it.band })
+        assertEquals(listOf(NativeAdPriority.ActiveReadyAhead, NativeAdPriority.Speculative), mutation.demands.map { it.admittedPriority })
+        assertEquals(NativeAdSlotState.Empty, core.state.value.slots["behind"], "ranked, but not requested")
     }
 
     @Test fun `conflicting placements across window bands are rejected before deduplication`() {

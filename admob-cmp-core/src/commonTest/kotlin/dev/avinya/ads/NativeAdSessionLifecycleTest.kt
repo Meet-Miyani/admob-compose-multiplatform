@@ -112,7 +112,7 @@ class NativeAdSessionLifecycleTest {
         coord.updateWindow("s1", windowWith("a", "b", "c"))
         advanceUntilIdle()
 
-        assertEquals(1, platform.loadCalls.size, "no load while requests are refused")
+        assertEquals(2, platform.loadCalls.size, "only the loads for a and b, none while requests are refused")
         assertTrue(emitted.filterIsInstance<AdEvent.LoadFailed>().isEmpty(), "no LoadFailed while refused: $emitted")
         assertEquals(NativeAdSlotState.Empty, session.state.value.slots["a"], "slot a must be Empty")
         assertEquals(NativeAdSlotState.Empty, session.state.value.slots["b"], "slot b must be Empty")
@@ -136,7 +136,7 @@ class NativeAdSessionLifecycleTest {
         coord.onRequestsAllowed()
         advanceUntilIdle()
 
-        assertEquals(2, platform.loadCalls.size, "wanted slots must reload once allowed")
+        assertEquals(4, platform.loadCalls.size, "a and b are each requested again once allowed")
         assertTrue(session.state.value.slots["a"] is NativeAdSlotState.Ready, "slot a must be Ready")
         assertTrue(session.state.value.slots["b"] is NativeAdSlotState.Ready, "slot b must be Ready")
         assertEquals(

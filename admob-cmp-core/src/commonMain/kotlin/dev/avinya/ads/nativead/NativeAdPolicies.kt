@@ -103,6 +103,9 @@ public data class NativeAdMemoryPolicy(
  * [prefetchAhead] slots that are about to scroll into view. The defaults
  * (3 / 1 / 1) implement the documented "previous, current, next" behavior.
  *
+ * A slot behind the viewport keeps the ad it holds but is not loaded: an ad is requested only
+ * for a slot that is on screen or ahead.
+ *
  * [retainBehind] and [prefetchAhead] are non-negative viewport distances, not
  * counts. The session dedupes by slot key, so a viewport that reports the same
  * key in multiple bands still occupies a single slot.
@@ -143,7 +146,7 @@ public data class NativeAdSessionPolicy(
 /**
  * Batching strategy for a native-ad placement.
  *
- * - [Sequential] issues one ad request at a time. This is the safe default and
+ * - [Sequential] issues one ad request at a time, each for one slot. This is the safe default and
  *   the **only** strategy that may be used for placements whose inventory is
  *   mediated, server-side configured, or otherwise unknown to the SDK. The SDK
  *   cannot inspect mediation configuration, so any non-Google-inventory request

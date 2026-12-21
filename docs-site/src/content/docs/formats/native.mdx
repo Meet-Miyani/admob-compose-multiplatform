@@ -172,6 +172,25 @@ demand.
 
 <NativeSessionLifecycle />
 
+## How loading works
+
+With `Sequential` batching, the default:
+
+- **One request serves one slot.** An ad is delivered the moment it arrives, without waiting for
+  the rest of the window, and the placement's timeout and retry policy cover that one request. A
+  placement still has one request in flight at a time.
+- **The most urgent slot goes next.** When a request is about to be sent, a slot on screen comes
+  before a prefetch slot, and nearer before farther, as the window stands at that moment.
+- **A failure belongs to one slot.** A no-fill or an error marks only the slot that was requested.
+  Every other waiting slot still gets its own request, so a window of N empty slots can send up to
+  N requests. A shallower `prefetchAhead` sends fewer.
+- **Slots behind the viewport are not loaded.** They keep an ad they already have. One that never
+  got an ad is requested when it comes back to the visible or prefetch band.
+- A failed slot is not requested again while it stays in the window.
+- Every request and every unshown ad is reported; see Telemetry below.
+
+A `GoogleOnly` placement still requests up to five slots with one multi-ad request.
+
 ## Reusing unshown ads
 
 A feed that prefetches ahead loads some ads the user never reaches. By default the SDK destroys an
@@ -261,10 +280,11 @@ adManager.loadTelemetry.collect { signal ->
 ```
 
 - One `RequestStarted` and `RequestFinished` pair is one call to the platform layer. Each retry is
-  its own pair. A `Sequential` call that loads several slots at once sends one request per ad under
-  a single pair; a `GoogleOnly` pair is one multi-ad request.
+  its own pair. A `Sequential` pair is one request for one slot; a `GoogleOnly` pair is one
+  multi-ad request.
 - The origin is `AdLoadOrigin.NativeSlot`: the session key, and `visible`, which is true when the
-  slot was on screen at the time its load was queued and false for a prefetch.
+  slot was on screen at the time its load was launched and false for a prefetch. (A `GoogleOnly`
+  load reports the slot as it was when the load was queued.)
 - `NativeAdDiscarded` reports a loaded ad destroyed without an impression, click or paid event, at
   most once per ad, with a `NativeAdDiscardReason` such as `SlotLeft`, `Expired` or
   `NotWantedOnArrival`. Ads the platform layer destroys itself because the load was cancelled or
