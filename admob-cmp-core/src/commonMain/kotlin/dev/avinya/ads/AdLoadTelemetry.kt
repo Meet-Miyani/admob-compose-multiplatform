@@ -19,9 +19,8 @@ import kotlinx.coroutines.flow.asSharedFlow
  * these lower the show rate without any other trace.
  *
  * Native loads report [RequestStarted] and [RequestFinished] with `format = AdFormat.Native`, one
- * pair per call to the platform layer. For a `Sequential` placement, a call for one ad is one
- * network request; a call that loads several slots at once sends one request per ad under a single
- * pair. For a `GoogleOnly` placement one pair covers one multi-ad request.
+ * pair per call to the platform layer. For a `Sequential` placement that is one network request for
+ * one slot. For a `GoogleOnly` placement one pair covers one multi-ad request.
  *
  * A hot stream, like [AdManager.events]: an entry nobody is collecting is dropped.
  *
@@ -173,8 +172,8 @@ public sealed interface AdLoadOrigin {
 
     /**
      * A native session loading for a slot. [visible] is true when the slot was on screen at the
-     * time its load was queued, false for a prefetch. A call that loads several slots reports the
-     * first of them.
+     * time its load was launched, false for a prefetch. A `GoogleOnly` call that loads several
+     * slots reports the first of them, as it was when the load was queued.
      */
     public data class NativeSlot(val sessionKey: String, val visible: Boolean) : AdLoadOrigin
 }

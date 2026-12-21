@@ -25,6 +25,9 @@ public data class NativeAdOptions(
     /**
      * Batching strategy for this placement.
      *
+     * With [NativeAdBatching.Sequential] each slot's ad is requested and delivered on its own,
+     * the most urgent slot first.
+     *
      * Defaults to [NativeAdBatching.Sequential], which is the only safe choice
      * for mediated or unknown inventory. Set to [NativeAdBatching.GoogleOnly]
      * only when the consumer has confirmed the placement is direct-sold

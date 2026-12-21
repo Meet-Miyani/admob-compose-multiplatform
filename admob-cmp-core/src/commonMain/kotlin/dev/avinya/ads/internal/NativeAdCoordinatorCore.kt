@@ -1007,22 +1007,10 @@ internal class NativeAdCoordinatorCore<A : Any>(
         }
 
         fun cancelSlotLocked(sessionKey: String, invalidation: SlotGeneration, effects: Effects) {
-            // Demand is grouped by placement only, so one window update over slots a, b and c on
-            // the same placement becomes a SINGLE batch of three entries. Two bugs followed from
-            // treating a batch as indivisible:
-            //
-            //  - Removal required `entries.all { … }` to match the invalidation, so a batch of
-            //    [a@1, b@1, c@1] with only a@1 invalidated satisfied no predicate. The stale entry
-            //    stayed queued, later won a governor permit, inflated the requested count, and its
-            //    ad was loaded and then destroyed on arrival at recordAdmitted — a wasted network
-            //    load and a wasted ad, with hard-cap capacity burned while live slots sat deferred.
-            //  - The recordDeferred sweep matched on (slotKey, generation) with no session guard,
-            //    but `generation` is a PER-SESSION counter. Session B legitimately holds
-            //    ("item-0", 1) at the same time as session A, so invalidating A's item-0@1 cleared
-            //    inFlight on B's queued slot. B's batch then survived removal on the session-key
-            //    mismatch, loaded, and was rejected at recordAdmitted — leaving B's slot Empty.
-            //
-            // Rebuilding per entry, scoped to the session, fixes both and drops emptied batches.
+            // Demand is queued per window update and grouped by placement only, so a queued Batch
+            // holds several slots, and may hold slots from a session that shares a slot key and
+            // generation with another (`generation` is a PER-SESSION counter). So the queue is
+            // rebuilt entry by entry, scoped to the session, and emptied batches are dropped.
             val surviving = mutableListOf<Batch>()
             queue.forEach { batch ->
                 if (batch.holder.core.key != sessionKey) {
@@ -1053,16 +1041,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
                 activeReservations.removeAll { it.reservation === owner.reservation }
                 governor.releaseReservation(owner.reservation)
             }
-            // Cancel the in-flight job only when nothing it was loading is wanted any more.
-            // A batch covers every slot one window update demanded, so cancelling it because ONE
-            // of them left the viewport threw away the siblings' loads as well — they were then
-            // deferred and resubmitted, spending a second network request each for slots that had
-            // done nothing wrong. The dropped slot has already been removed from
-            // `activeReservations` above, so it no longer binds on arrival (isPairLiveLocked):
-            // with reuse off its ad is destroyed; with reuse on it may be kept as a spare if a
-            // spare permit fits. Letting the batch finish costs nothing and saves every sibling
-            // still in it. This matters more the deeper a consumer prefetches, because deeper
-            // prefetch means larger batches.
+            // Cancel the in-flight job only when nothing it was loading is wanted any more. A
+            // Sequential load is for one slot, so that is when its slot leaves. A Google-only load
+            // covers up to five, and cancelling it because ONE left would throw away the others'
+            // loads too. The dropped slot has already been removed from `activeReservations`
+            // above, so it no longer binds on arrival (isPairLiveLocked): with reuse off its ad is
+            // destroyed; with reuse on it may be kept as a spare if a spare permit fits.
             // With reuse on, even a load whose slots are all gone runs on, so its ad can land as a
             // late arrival and become a spare; it just stops retrying (isLaunchAbandoned).
             // Cancelling does not stop the network request; it only guarantees the ad is thrown away.
@@ -1080,10 +1064,18 @@ internal class NativeAdCoordinatorCore<A : Any>(
             }
         }
 
-        /** Takes the next batch off the queue, reserves for it, and launches its load. Only [startNextLocked] calls this. */
+        /**
+         * Takes what to load next off the queue, reserves for it, and launches its load. That is one
+         * slot for a Sequential placement and one chunk for a Google-only one; see [takeNextLocked].
+         * Only [startNextLocked] calls this.
+         */
         private fun launchNextLocked(effects: Effects) {
-            val requested = queue.removeAt(0)
-            val candidateEntries = takeChunkLocked(requested)
+            val requested = takeNextLocked()
+            if (requested == null) {
+                processNextOrCleanupLocked(effects)
+                return
+            }
+            val candidateEntries = requested.entries
             val grantedPairs = reserveLocked(requested.holder, candidateEntries, effects)
             val genAtSubmit = generation
             val placement = candidateEntries.first().placement
@@ -1114,7 +1106,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
             @OptIn(DelicateCoroutinesApi::class)
             currentJob = scope.launch(start = CoroutineStart.ATOMIC) {
                 // Outside the cancellable boundaries below. This job runs on the coordinator's
-                // own dispatcher while every platform load hops to Main, so EVERY native batch
+                // own dispatcher while every platform load hops to Main, so EVERY native load
                 // crosses a real thread boundary on the way back — the case withContext's
                 // prompt-cancellation guarantee discards, silently and with no cleanup hook.
                 // withTimeoutOrNull can likewise return null with the batch already produced.
@@ -1190,17 +1182,64 @@ internal class NativeAdCoordinatorCore<A : Any>(
         }
 
         /**
-         * The entries of [requested] one load may carry. A Google-only batch is capped at five per
-         * request; the remainder goes back to the head of the queue.
+         * Removes and returns what the next load carries, or null when nothing queued still wants one.
+         *
+         * A queue headed by a Google-only batch gives up to five of its entries, one multi-ad
+         * request; the rest goes back to the head. Otherwise one request serves one slot: the most
+         * urgent waiting one as its session stands now, not as it stood when it was demanded.
+         * On screen comes before prefetch, then the lower viewport rank, then the older demand.
+         * Slots that no longer want a load, or are now behind the viewport, are deferred here.
          */
-        private fun takeChunkLocked(requested: Batch): List<SlotDemandEntry> {
-            val maxChunk = if (requested.entries.first().placement.nativeOptions.batching == NativeAdBatching.GoogleOnly) 5 else requested.entries.size
-            val candidateEntries = requested.entries.take(maxChunk)
-            if (candidateEntries.size < requested.entries.size) {
-                queue.add(0, Batch(requested.holder, requested.entries.drop(candidateEntries.size)))
+        private fun takeNextLocked(): Batch? {
+            if (queue.first().entries.first().placement.isGoogleOnly()) {
+                val requested = queue.removeAt(0)
+                val chunk = requested.entries.take(5)
+                if (chunk.size < requested.entries.size) {
+                    queue.add(0, Batch(requested.holder, requested.entries.drop(chunk.size)))
+                }
+                return Batch(requested.holder, chunk)
             }
-            return candidateEntries
+            var next: Triple<Batch, SlotDemandEntry, LiveDemand>? = null
+            val waiting = mutableListOf<Batch>()
+            queue.forEach { batch ->
+                val live = mutableMapOf<SlotDemandEntry, LiveDemand>()
+                val entries = batch.entries.filter { entry ->
+                    // A Google-only placement sharing this id waits for its own turn at the head.
+                    if (entry.placement.isGoogleOnly()) return@filter true
+                    val demand = batch.holder.core.liveDemand(entry.key, entry.generation)
+                    if (demand == null || demand.band == NativeAdBand.RetainBehind) {
+                        batch.holder.core.recordDeferred(entry.key, entry.generation)
+                        false
+                    } else {
+                        live[entry] = demand
+                        true
+                    }
+                }
+                if (entries.isEmpty()) return@forEach
+                val kept = Batch(batch.holder, entries)
+                waiting += kept
+                live.forEach { (entry, demand) ->
+                    val best = next?.third
+                    if (best == null || demand.isMoreUrgentThan(best)) next = Triple(kept, entry, demand)
+                }
+            }
+            queue.clear()
+            queue.addAll(waiting)
+            val (batch, entry, demand) = next ?: return null
+            val index = queue.indexOf(batch)
+            val rest = batch.entries - entry
+            if (rest.isEmpty()) queue.removeAt(index) else queue[index] = Batch(batch.holder, rest)
+            return Batch(
+                batch.holder,
+                listOf(entry.copy(band = demand.band, demandClass = demand.demandClass, admittedPriority = demand.priority)),
+            )
         }
+
+        private fun AdPlacement.isGoogleOnly(): Boolean = nativeOptions.batching == NativeAdBatching.GoogleOnly
+
+        private fun LiveDemand.isMoreUrgentThan(other: LiveDemand): Boolean =
+            if (demandClass != other.demandClass) demandClass == NativeAdDemandClass.Visible
+            else viewportRank < other.viewportRank
 
         /**
          * Reserves a permit for each entry and records its pair, adopting a spare instead where one
@@ -1213,7 +1252,7 @@ internal class NativeAdCoordinatorCore<A : Any>(
         ): List<ReservationSlotPair> {
             val grantedPairs = mutableListOf<ReservationSlotPair>()
             entries.forEach { entry ->
-                // A spare may have landed while this batch waited, such as a late arrival from the
+                // A spare may have landed while this slot waited, such as a late arrival from the
                 // load ahead of it. Adopting it here saves a request.
                 if (adoptSpareLocked(holder, entry, effects)) return@forEach
                 val decision = governor.reserve(
@@ -1367,12 +1406,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
         ) {
             val effects = lock.withLock {
                 val effects = Effects()
-                // Siblings of an invalidated slot are still wanted. cancelSlotLocked cancels the
-                // whole in-flight job to drop ONE slot, so every other slot in that batch loses its
-                // load through no fault of its own. Marking them Deferred and stopping there left
-                // them Empty until something external re-drove demand (updateWindow / setMounted /
-                // expireSlot) — and since a deferred slot holds no record, the TTL sweep never
-                // touches it, so an unchanged viewport left them empty indefinitely.
+                // A slot whose load was cancelled under it may still be wanted, above all a sibling in
+                // a multi-slot Google-only load, which must not lose its ad through no fault of its own.
+                // Marking them Deferred and stopping there left them Empty until something external
+                // re-drove demand (updateWindow / setMounted / expireSlot) — and since a deferred
+                // slot holds no record, the TTL sweep never touches it, so an unchanged viewport
+                // left them empty indefinitely.
                 val resubmit = mutableMapOf<String, MutableList<SlotDemandEntry>>()
                 if (generation == submittedGen) {
                     livePairs(launchedPairs).forEach { pair ->
@@ -1510,7 +1549,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
         ): Boolean {
             val record = newRecordLocked(recordId, ad, entry.placement, SlotOwner(owner.sessionKey, entry.key, entry.generation))
             val core = sessions[owner.sessionKey]?.core ?: return false
+            // Read before admitting, which ends the wait this reads.
+            val live = core.liveDemand(owner.slotKey, entry.generation)
             if (!core.recordAdmitted(owner.slotKey, recordId, record.mediaInfo, record.info, entry.generation)) return false
+            // The slot may have scrolled while the request was in flight, and a window update only
+            // reclassifies slots that already hold an ad.
+            if (live != null && live.priority != entry.admittedPriority) governor.reclassify(recordId, live.priority)
             records[recordId] = record
             activeRecordIds.add(recordId)
             effects.events += AdEvent.Loaded(placementId, record.info.responseInfo)

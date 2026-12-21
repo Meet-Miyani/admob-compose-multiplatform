@@ -42,6 +42,11 @@ class NativeAdCoordinatorCoreTest {
         adUnitIds = AdUnitIds(android = "x", ios = "y"),
     )
 
+    // Sequential loads one slot per call, so tests about a load covering several slots use this.
+    private val googleOnlyPlacement = nativePlacement.copy(
+        nativeOptions = NativeAdOptions(batching = NativeAdBatching.GoogleOnly),
+    )
+
     @AfterTest
     fun teardown() {
         scope.cancel()
@@ -149,9 +154,7 @@ class NativeAdCoordinatorCoreTest {
     // --- Test 1e: clear destroys every owned platform ad exactly once -------
 
     @Test fun `clear destroys every owned platform ad exactly once`() = runTest(dispatcher) {
-        val platform = fakePlatform { _, count, _ ->
-            AdAttemptResult.Success(NativeAdPlatformBatch((0 until count).map { FakeAd(it) }, null))
-        }
+        val platform = countingPlatform()
         val coord = coordinator(platform = platform)
         coord.session("s1")
         coord.updateWindow("s1", windowWith("a", "b"))
@@ -201,7 +204,7 @@ class NativeAdCoordinatorCoreTest {
         coord.updateWindow("s1", windowWith(evictedKey))
         advanceUntilIdle()
         assertTrue(session.state.value.slots[evictedKey] is NativeAdSlotState.Ready)
-        assertEquals(2, platform.loadCalls.size)
+        assertEquals(3, platform.loadCalls.size, "a, b and the reload")
     }
 
     // --- Test 2: partial batch admission admits only the resolved ads -------
@@ -213,7 +216,7 @@ class NativeAdCoordinatorCoreTest {
         }
         val coord = coordinator(platform = platform)
         val session = coord.session("s1")
-        coord.updateWindow("s1", windowWith("a", "b", "c"))
+        coord.updateWindow("s1", NativeAdWindow(visible = listOf("a", "b", "c").map { NativeAdSlot(it, googleOnlyPlacement) }))
         advanceUntilIdle()
         assertEquals(1, platform.loadCalls.size, "exactly one load for the batch")
         val (_, requestedCount, _) = platform.loadCalls.single()
@@ -228,7 +231,7 @@ class NativeAdCoordinatorCoreTest {
 
     @Test fun `governor cancellation of first batch reservation still admits second slot`() = runTest(dispatcher) {
         val firstBatchGate = CompletableDeferred<Unit>()
-        val firstPlacement = nativePlacement.copy(id = "first")
+        val firstPlacement = googleOnlyPlacement.copy(id = "first")
         val visiblePlacement = nativePlacement.copy(id = "visible")
         val cancelledAd = FakeAd(1)
         val survivingAd = FakeAd(2)
@@ -274,7 +277,7 @@ class NativeAdCoordinatorCoreTest {
     }
 
     @Test fun `cancellation after callback binding destroys cancelled ad without remapping second identity`() = runTest(dispatcher) {
-        val firstPlacement = nativePlacement.copy(id = "first")
+        val firstPlacement = googleOnlyPlacement.copy(id = "first")
         val visiblePlacement = nativePlacement.copy(id = "visible")
         val cancelledAd = FakeAd(11)
         val survivingAd = FakeAd(12)
@@ -484,7 +487,8 @@ class NativeAdCoordinatorCoreTest {
         coord.updateWindow("s1", windowWith("a", "b"))
         coord.clear()
         advanceUntilIdle()
-        assertEquals(2, platform.destroyed.size, "late ads destroyed after clear")
+        assertEquals(1, platform.loadCalls.size, "the queued slot is purged, never requested")
+        assertEquals(1, platform.destroyed.size, "late ad destroyed after clear")
         val state = session.state.value
         for ((_, slotState) in state.slots) {
             assertTrue(
@@ -579,11 +583,10 @@ class NativeAdCoordinatorCoreTest {
     // --- Test 8: failed top-up preserves existing inventory ----------------
 
     @Test fun `failed top-up preserves existing inventory`() = runTest(dispatcher) {
-        var first = true
+        var calls = 0
         val platform = fakePlatform { _, count, _ ->
-            if (first) {
-                first = false
-                AdAttemptResult.Success(NativeAdPlatformBatch((0 until count).map { FakeAd(it) }, null))
+            if (calls++ < 2) {
+                AdAttemptResult.Success(NativeAdPlatformBatch((0 until count).map { FakeAd(calls * 10 + it) }, null))
             } else {
                 AdAttemptResult.Failure(AdError.sdkNotReady())
             }
@@ -755,7 +758,7 @@ class NativeAdCoordinatorCoreTest {
         }
         val coord = coordinator(platform = platform)
         val session = coord.session("s")
-        coord.updateWindow("s", windowWith("a", "b"))
+        coord.updateWindow("s", NativeAdWindow(visible = listOf("a", "b").map { NativeAdSlot(it, googleOnlyPlacement) }))
         runCurrent()
         assertEquals(1, platform.loadCalls.size, "one batch covering both slots must be in flight")
 
@@ -767,7 +770,7 @@ class NativeAdCoordinatorCoreTest {
         // NOTE there is deliberately no second updateWindow for `b` below.
         // runCurrent, not advanceUntilIdle: the batch is still gated, and advancing virtual time
         // here would run it past the placement's 30s load timeout before the ad could arrive.
-        coord.updateWindow("s", windowWith("b"))
+        coord.updateWindow("s", NativeAdWindow(visible = listOf(NativeAdSlot("b", googleOnlyPlacement))))
         runCurrent()
         gate.complete(Unit)
         advanceUntilIdle()
@@ -1040,7 +1043,7 @@ class NativeAdCoordinatorCoreTest {
         val other = coord.session("s2")
         coord.updateWindow("s2", windowWith("c"))
         advanceUntilIdle()
-        assertEquals(1, platform.loadCalls.size)
+        assertEquals(2, platform.loadCalls.size, "c adopts the kept ad: only a and b were ever requested")
         assertTrue(other.state.value.slots["c"] is NativeAdSlotState.Ready)
     }
 
@@ -1264,7 +1267,7 @@ class NativeAdCoordinatorCoreTest {
         assertEquals(listOf(0, 1), platform.destroyed.map { it.id }.sorted())
         coord.updateWindow("s1", windowWith("c"))
         advanceUntilIdle()
-        assertEquals(2, platform.loadCalls.size)
+        assertEquals(3, platform.loadCalls.size, "c is requested: no destroyed ad was reused")
     }
 
     @Test fun `consent revocation destroys every kept ad exactly once`() = runTest(dispatcher) {
@@ -1282,7 +1285,7 @@ class NativeAdCoordinatorCoreTest {
         coord.session("s2")
         coord.updateWindow("s2", windowWith("c"))
         advanceUntilIdle()
-        assertEquals(2, platform.loadCalls.size)
+        assertEquals(3, platform.loadCalls.size, "c is requested: no destroyed ad was reused")
     }
 
     @Test fun `turning reuse off destroys every kept ad`() = runTest(dispatcher) {
