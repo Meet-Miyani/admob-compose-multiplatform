@@ -1187,8 +1187,12 @@ internal class NativeAdCoordinatorCore<A : Any>(
                         } catch (failure: Throwable) {
                             // A cancel decided before the ad was handed on is not a binding fault:
                             // handleCancelled re-queues the slot that just took it instead of failing it.
-                            if (!currentCoroutineContext().isActive) undelivered.capture(result)
-                            currentCoroutineContext().ensureActive()
+                            // The job is read once: a cancel landing after this belongs to
+                            // handleBindingFailure, which destroys the ads itself.
+                            if (!currentCoroutineContext().isActive) {
+                                undelivered.capture(result)
+                                currentCoroutineContext().ensureActive()
+                            }
                             handleBindingFailure(launchedPairs, genAtSubmit, result.value.ads, failure, sparePermits.values)
                             return@launch
                         }
