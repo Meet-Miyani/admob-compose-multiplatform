@@ -399,7 +399,9 @@ class NativeAdCoordinatorCoreTest {
         runCurrent()
 
         val second = coord.session("second")
-        coord.updateWindow("second", windowWith("b"))
+        // Same id, different value: b cannot take a's ad, so a's load is still cancelled.
+        val other = nativePlacement.copy(retryPolicy = AdRetryPolicy(maxAttempts = 1))
+        coord.updateWindow("second", NativeAdWindow(visible = listOf(NativeAdSlot("b", other))))
         assertEquals(1, platform.loadCalls.size, "second batch is queued behind the current job")
 
         coord.updateWindow("first", NativeAdWindow(visible = emptyList()))
@@ -1670,6 +1672,7 @@ internal class FakePlatform(
     val boundIds = mutableMapOf<FakeAd, String>()
     val loadCalls = mutableListOf<Triple<AdPlacement, Int, Long>>()
     var bindFailure: Throwable? = null
+    var onBind: (suspend () -> Unit)? = null
     var bindGate: CompletableDeferred<Unit>? = null
     var responseInfoFor: (FakeAd) -> AdResponseInfo? = { null }
     val bindStarted = CompletableDeferred<FakeAd>()
@@ -1680,6 +1683,7 @@ internal class FakePlatform(
     }
     override suspend fun bindEvents(ad: FakeAd, adInstanceId: String, emit: (AdEvent) -> Unit) {
         boundIds[ad] = adInstanceId
+        onBind?.invoke()
         bindFailure?.let { throw it }
         callbacks[ad] = emit
         bindGate?.let { gate ->
