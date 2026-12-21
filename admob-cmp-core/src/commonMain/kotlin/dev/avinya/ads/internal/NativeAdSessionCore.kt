@@ -95,6 +95,10 @@ internal class NativeAdSessionCore(
          */
         val shownInfo: NativeAdInfo? get() = info.takeIf { lastError == null && inFlight == null }
 
+        /** Wanted on or ahead of the viewport, with no ad, no load in flight and no failure. */
+        fun needsLoad(): Boolean =
+            desired && band != NativeAdBand.RetainBehind && lastError == null && recordId == null && inFlight == null
+
         fun dropRecord() {
             recordId = null
             mediaInfo = null
@@ -354,10 +358,7 @@ internal class NativeAdSessionCore(
         var occupied = slots.values.count { it.recordId != null || it.inFlight != null }
         val demands = mutableListOf<SlotDemandEntry>()
         for ((slotKey, entry) in slots.entries.sortedBy { it.value.viewportRank }) {
-            if (!entry.desired || entry.lastError != null || entry.recordId != null ||
-                entry.inFlight != null || entry.band == NativeAdBand.RetainBehind ||
-                occupied >= policy.maxRetainedAds
-            ) continue
+            if (!entry.needsLoad() || occupied >= policy.maxRetainedAds) continue
             val generation = nextGeneration++
             entry.generation = generation; entry.inFlight = generation; entry.lastError = null; occupied++
             demands += SlotDemandEntry(slotKey, entry.placement, generation, entry.band, demandFor(entry.band), priorityFor(entry.band))

@@ -1407,10 +1407,11 @@ internal class NativeAdCoordinatorCore<A : Any>(
             val effects = lock.withLock {
                 val effects = Effects()
                 // A slot whose load was cancelled under it may still be wanted: a Google-only load
-                // covers several slots, and each must not lose its ad through no fault of its own. Marking them Deferred and stopping there left
-                // them Empty until something external re-drove demand (updateWindow / setMounted /
-                // expireSlot) — and since a deferred slot holds no record, the TTL sweep never
-                // touches it, so an unchanged viewport left them empty indefinitely.
+                // covers several slots, and each must not lose its ad through no fault of its own.
+                // Marking them Deferred and stopping there left them Empty until something external
+                // re-drove demand (updateWindow / setMounted / expireSlot) — and since a deferred
+                // slot holds no record, the TTL sweep never touches it, so an unchanged viewport
+                // left them empty indefinitely.
                 val resubmit = mutableMapOf<String, MutableList<SlotDemandEntry>>()
                 if (generation == submittedGen) {
                     livePairs(launchedPairs).forEach { pair ->
