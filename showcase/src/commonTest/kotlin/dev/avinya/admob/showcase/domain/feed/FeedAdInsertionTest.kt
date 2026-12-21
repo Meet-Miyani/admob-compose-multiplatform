@@ -1,6 +1,7 @@
 package dev.avinya.admob.showcase.domain.feed
 
 import dev.avinya.admob.showcase.domain.ad.ShowcasePlacements
+import dev.avinya.ads.AdFormat
 import dev.avinya.ads.nativead.NativeAdBatching
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,8 +70,10 @@ class FeedAdInsertionTest {
     }
 
     @Test
-    fun onlyTheFeedTestPlacementOptsIntoGoogleBatching() {
-        assertEquals(NativeAdBatching.GoogleOnly, ShowcasePlacements.feedNative.nativeOptions.batching)
-        assertEquals(NativeAdBatching.Sequential, ShowcasePlacements.articleNative.nativeOptions.batching)
+    fun everyNativePlacementLoadsOneSlotAtATime() {
+        // The default, and what a mediated app must use: the demo has to exercise that path.
+        ShowcasePlacements.allPlacements.filter { it.format == AdFormat.Native }.forEach {
+            assertEquals(NativeAdBatching.Sequential, it.nativeOptions.batching, it.id)
+        }
     }
 }
