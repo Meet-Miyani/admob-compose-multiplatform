@@ -10,8 +10,6 @@ import dev.avinya.ads.CollapsiblePlacement
 import dev.avinya.ads.FullScreenAdOptions
 import dev.avinya.ads.ServerSideVerificationOptions
 import dev.avinya.ads.TestAdIds
-import dev.avinya.ads.nativead.NativeAdBatching
-import dev.avinya.ads.nativead.NativeAdOptions
 
 /**
  * Every placement the showcase uses — a **static, finite** catalog.
@@ -39,13 +37,12 @@ object ShowcasePlacements {
 
     // ---- Consumer product ---------------------------------------------------
 
-    /** Native slots inside the Today and Discover feeds. */
+    /** Native slots inside the Today and Discover feeds, loaded one slot at a time (the default batching). */
     val feedNative: AdPlacement = AdPlacement(
         id = "feed_native",
         format = AdFormat.Native,
         adUnitIds = AdUnitIds(android = TestAdIds.ANDROID_NATIVE, ios = TestAdIds.IOS_NATIVE),
         cachePolicy = AdCachePolicy(maxSize = 5, reloadAfterShow = true),
-        nativeOptions = NativeAdOptions(batching = NativeAdBatching.GoogleOnly),
         strictTestMode = true,
     )
 
