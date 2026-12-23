@@ -37,6 +37,27 @@ release is **2.9.0**.
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
 
+## Unreleased
+
+Merged to `master` and not yet published. Nothing below resolves from Maven Central
+yet; the current release is still 2.9.0.
+
+### Fixed
+
+**Android: touching an ad no longer crashes the app with `MotionEvent ... recycled twice!`** ([#83](https://github.com/Meet-Miyani/admob-compose-multiplatform/issues/83)). Google Mobile Ads Next-Gen 1.3.1 and 1.4.0 returned the same touch event to Android's shared pool twice, so a later touch anywhere in the app could crash, with no app code in the stack trace. Most reports came from Samsung devices. Google fixed it in 1.5.0. The crash is in Google's SDK, so every release of this library that bound an affected version has it, 2.9.0 included.
+
+### Changed
+
+**Google Mobile Ads Next-Gen for Android: 1.4.0 -> 1.6.0.** This library's public API does not change, and the iOS SDKs are the same. Google's [release notes](https://developers.google.com/admob/android/next-gen/rel-notes) also list, up to 1.6.0:
+
+- The reward callback of a rewarded or rewarded interstitial ad no longer arrives after the ad's dismissal callback.
+- Two crash fixes: an `IllegalStateException` from the `hsdp` dependency, and a startup crash in `WorkManagerInitializer` under R8 full mode.
+- Third-party SDKs now receive the `Activity` when a mediated full-screen ad is shown.
+
+**New transitive dependencies.** 1.6.0 adds `play-services-location`, `play-services-base` and `androidx.javascriptengine`, and moves Cronet from 143 to 500 (`cronet` instead of `cronet-fallback`). It contains code that reads the coarse location of an app that already holds a location permission. That code is off unless Google enables it remotely, and it adds no permission to your manifest. If your app requests location, see [Play Data safety](/privacy/play-data-safety/).
+
+**Mediation adapters:** use versions built for GMA Next-Gen 1.5.0 or newer.
+
 ## 2.9.0
 
 Native ad loading works per slot instead of per batch, and native requests are now measurable.

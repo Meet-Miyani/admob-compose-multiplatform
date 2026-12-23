@@ -8,7 +8,7 @@ import android.os.Process
 
 /**
  * Whether Google's SDK will accept a full-screen show: the same three conditions GMA Next-Gen
- * 1.4.0 checks before presenting (`ads_mobile_sdk.t.a`). The screen is on, the keyguard is not
+ * 1.6.0 checks before presenting (`ads_mobile_sdk.v.a`). The screen is on, the keyguard is not
  * locked, and ActivityManager ranks this process as foreground (importance 100). Any other
  * state makes GMA refuse the show as a background show and log a policy violation.
  *

@@ -167,8 +167,8 @@ consent changes; re-run the mapper characterization tests
 `scripts/release-readiness.sh` in full; recompute the iOS archive checksums
 deliberately; re-check GMA Android's own background-show condition against
 `isForegroundForFullScreenAd` (`admob-cmp-core/src/androidMain/.../ForegroundForFullScreenAd.kt`
-mirrors GMA Next-Gen 1.4.0's `ads_mobile_sdk.t.a`; a drift either refuses shows GMA would
-allow or lets through shows it refuses); and run device certification for every affected
+mirrors GMA Next-Gen 1.6.0's `ads_mobile_sdk.v.a`, a name that changes per release; a drift
+either refuses shows GMA would allow or lets through shows it refuses); and run device certification for every affected
 format. For a
 Kotlin, KGP, Gradle, AGP, or Compose bump, additionally run
 `./scripts/distribution/verify-published-release.sh <version> --local` before
