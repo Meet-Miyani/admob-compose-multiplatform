@@ -12,11 +12,12 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 All published artifacts live under `dev.avinya.ads` on Maven Central:
 `admob-cmp`, `admob-cmp-core`, `admob-cmp-compose`, and the
 `dev.avinya.ads.admob-cmp.gradle.plugin` marker. The current
-release is **2.8.0**.
+release is **2.9.0**.
 
 | Version | Status | Highlights |
 |---|---|---|
-| 2.8.0 | Current | iOS: a wrap-content call to action beside a weighted column keeps its own width, and a native ad resizes when the text size changes while it is on screen; Android and preview: text taller than a fixed-height call to action is centred; `preload()` deprecated in favour of `load()` |
+| 2.9.0 | Current | Native feeds load one slot at a time, the slot on screen first, and a failed request fails only its own slot; an arriving ad goes to the slot most likely to show it; native requests and ads discarded unseen are reported on `AdManager.loadTelemetry`; a native session left and reopened before `initialize()` finishes loads its ads |
+| 2.8.0 | Superseded | iOS: a wrap-content call to action beside a weighted column keeps its own width, and a native ad resizes when the text size changes while it is on screen; Android and preview: text taller than a fixed-height call to action is centred; `preload()` deprecated in favour of `load()` |
 | 2.7.0 | Superseded | Faster ad startup: `Ready` waits at most five seconds for mediation adapters, one UMP request per launch, opt-in start from stored consent; app-open return and full-screen load telemetry; native `Loaded`/`LoadFailed` events and `NativeAdSession.adInfo`; a native feed no longer crashes after consent is withdrawn; an iOS `Fixed` banner keeps its own width |
 | 2.6.0 | Superseded | Android full-screen ads shown on a return to the foreground are no longer refused as background shows; opt-in reuse of unshown native ads and opt-in app-open skip after an ad click; two native feed fixes that stop wasted ad requests |
 | 2.5.1 | Superseded | Removing an Android ad that holds input focus no longer crashes the app; ad views are kept out of input focus |
@@ -36,10 +37,12 @@ release is **2.8.0**.
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
 
-## Unreleased
+## 2.9.0
 
-Merged to `master` and not yet published. Nothing below resolves from Maven Central
-yet; the current release is still 2.8.0.
+Native ad loading works per slot instead of per batch, and native requests are now measurable.
+The public API only gains members: nothing is removed or changed against 2.8.0. The toolchain
+and the bound Google SDKs are the same as 2.8.0's. Tested on a physical Android phone
+(Android 17) and the iOS simulator.
 
 ### Added
 

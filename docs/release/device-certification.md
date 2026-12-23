@@ -529,3 +529,59 @@ Findings from the run:
       - Known, showcase only: on Android, a font-scale change or rotation resets the Native lab to
         "App: feed".
       - Known, Google-side, debug only: the native validator popup can stay on screen.
+
+## Run record — 2026-12-24, 2.9.0 candidate (Android device + iOS simulator)
+
+Two builds were used, both with Google test ad units and `VERSION_NAME` still 2.8.0:
+
+- **Master `09f7298a`** (#80, #81, #82 and #84 merged): the full Android pass below.
+- **`6f83d020`** on `release/2.9.0`: master plus the fix for native sessions used before
+  `initialize()` finishes. Shorter Android pass: first run, an offline launch with the feed left
+  and reopened, slow scroll and flings.
+
+Devices:
+
+- **Android:** Samsung SM-S942B, Android 17, 1080×2340 at 450 dpi, font scale 1.0. Physical, over USB.
+- **iOS:** iPhone 18 Pro simulator, run on 2026-12-22 at `33a8971a`, which is the same tree as
+  `09f7298a`. `6f83d020` was not run on iOS.
+- **Evidence:** the showcase's `ad_events` table copied from the phone, the Inspector, screenshots
+  and view dumps.
+- **Stability:** no crash or fatal exception.
+
+**Scope.** Since 2.8.0 the code changes are native loading (#81, #82, `6f83d020`) and load telemetry
+(#80). Consent, the renderers and full-screen presentation are untouched.
+
+| # | Scenario | Android device | iOS sim | Evidence |
+|---|---|---|---|---|
+| 3 | Consent withdrawn with a native feed on screen | PASS | not run | Reset consent (debug): "Can request ads: No", the slots emptied, the feed scrolled with no ad event and no crash. Ads loaded again after a relaunch |
+| 5 | Background/foreground during a load | PASS | not run | Fling, HOME, relaunch, three times: loads and impressions carried on, same PID |
+| 6 | Background/foreground with a full-screen ad showing | PASS | not run | The interstitial was still showing on return |
+| 7 | Rotation around native views | PASS | not run | Feed ad re-laid out at landscape width and back |
+| 8 | Offline | PASS | not run | Airplane mode while scrolling: `NETWORK_ERROR`, one `LoadFailed` per request; loads resumed after reconnecting |
+| 9 | All six formats render | PASS | native only | Banner (adaptive, fixed, collapsible), interstitial, rewarded, rewarded interstitial, app-open and native each recorded `Loaded` and `Impression` |
+| 10 | Reward exactly once | PASS | not run | One `RewardEarned` each for `lab_rewarded` and `lab_rewarded_interstitial` |
+| 11 | Native ad validator clean | PASS | PASS | "No implementation issues found" in the feed |
+| 12 | UMP → ATT → first ad request | n/a | PASS | UMP explainer, then ATT declined, then the first load |
+| 16 | Ad host not focusable; dark mode with native on screen | PASS | n/a | `AdHostFrame` is not focusable, focus after 25 × TAB was on another view; dark mode and rotation on a feed ad, same PID |
+| 17 | Touch click and impression | PARTIAL | n/a | Tapping the feed ad opened Play and recorded `Clicked`. TalkBack, banner refresh and a layout comparison with 2.8.0 not run |
+
+Checks specific to this release:
+
+- **#81, one slot at a time.** Every feed `Loaded` arrived at its own moment. Android: 14 loads in
+  one scroll session. iOS: 8 loads, 5 impressions, none failed.
+- **#82, arriving ads.** During Android flings most ads recorded an impression within about 0.2 s of
+  loading. The log does not show which slot each request was made for, so a hand-off is not proven
+  by it; the unit tests cover it.
+- **`6f83d020`.** The feed left and reopened during an offline launch still requested its ads. The
+  run does not prove that the calls landed before `initialize()` finished; the unit tests cover that.
+
+Not run: rows 1, 2, 4, 13, 14 and 15 on either platform (no EEA consent form was shown, no slow
+mediation adapter), `minSdk` (API 26), a physical iPhone, and iPad.
+
+**Sign-off for 2.9.0: pending the release owner.**
+
+    Release version: 2.9.0
+    Certified by:
+    Date:
+    Devices used:
+    Deviations or known issues:
