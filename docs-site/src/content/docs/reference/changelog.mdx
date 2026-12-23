@@ -55,6 +55,12 @@ All but the fourth apply only to `Sequential` native placements, the default; a 
 - **No new requests for slots behind the viewport.** They keep an ad they already hold, and are requested when they come back ahead.
 - **An arriving ad goes to the slot most likely to show it.** If the slot it was requested for has left the window or is behind the viewport, the most urgent waiting slot with an equal `AdPlacement` takes it, whether or not `reuseUnshownAds` is on. A request is therefore no longer cancelled while such a slot waits.
 
+### Fixed
+
+**A native session left and reopened before `initialize()` finishes loads its ads.** `updateWindow()` reactivates a deactivated session, but before initialization the earlier `deactivate()` still won: the session started inactive and requested nothing until its next window update. A feed opened, left and reopened during a slow or offline start could stay without ads until it was scrolled, and an inline slot (`rememberNativeAdSlotSession`) until its screen was reopened. The latest call now wins before initialization too. Present since 2.0.0. A session whose last call was `deactivate()` still starts inactive.
+
+**Closing a native session twice before `initialize()` finishes no longer ends the session that replaced it.** A second `close()` is documented as a no-op, but before initialization it removed whichever session then had the same key, and that session never loaded an ad. Present since 2.0.0.
+
 ## 2.8.0
 
 Native ad layout fixes on iOS, Android and in the preview, and one deprecation. No public

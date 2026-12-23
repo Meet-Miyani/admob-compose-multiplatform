@@ -224,39 +224,42 @@ internal class NativeAdManagerImpl<A : Any>(
             generation = value
         }
 
+        /**
+         * The generation of the live session, or null after noting the call with [record] because
+         * no live session is bound to this handle. A noted call must leave the session as the same
+         * call leaves a live one: the latest call wins, and it touches only its own session. Checked
+         * and noted in one locked step, so [materialise] cannot bind the session in between.
+         */
+        private fun liveGenerationOrRecord(record: (DormantSession) -> Unit): Long? = managerLock.withLock {
+            if (generation == null) dormant?.let(record)
+            generation
+        }
+
         // The generation-scoped coordinator calls below check and mutate in one locked section,
         // so a handle never pre-checks: once its session is closed or replaced, each call simply
         // changes nothing. updateWindow is called on every viewport change, and must not throw
         // for a session that closed under it.
         override fun updateWindow(window: NativeAdWindow) {
-            if (dormant != null && managerLock.withLock { generation == null }) {
-                managerLock.withLock { dormant.window = window }
-                return
-            }
-            val gen = managerLock.withLock { generation } ?: return
+            val gen = liveGenerationOrRecord {
+                it.window = window
+                it.deactivated = false
+            } ?: return
             if (!coordinator().updateWindow(key, gen, window)) reportIgnoredUpdateOnce()
             publish()
         }
 
         override fun deactivate() {
-            if (dormant != null && managerLock.withLock { generation == null }) {
-                managerLock.withLock { dormant.deactivated = true }
-                return
-            }
-            val gen = managerLock.withLock { generation } ?: return
+            val gen = liveGenerationOrRecord { it.deactivated = true } ?: return
             coordinator().deactivateSession(key, gen)
             publish()
         }
 
         override fun close() {
-            if (dormant != null && managerLock.withLock { generation == null }) {
-                managerLock.withLock {
-                    dormant.closed = true
-                    dormantSessions.remove(key)
-                }
-                return
-            }
-            val gen = managerLock.withLock { generation } ?: return
+            val gen = liveGenerationOrRecord {
+                it.closed = true
+                // The key may already belong to the session that replaced this one.
+                if (dormantSessions[key] === it) dormantSessions.remove(key)
+            } ?: return
             coordinator().closeSession(key, gen)
             publish()
         }

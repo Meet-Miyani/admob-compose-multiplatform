@@ -130,6 +130,74 @@ class NativeAdManagerImplTest {
     }
 
     @Test
+    fun `a dormant session deactivated then updated before configure loads its ad`() = runTest {
+        val manager = NativeAdManagerImpl<String>(policy = null, platform = InfoNativePlatform(), scope = backgroundScope)
+        val session = manager.session("feed")
+        val window = NativeAdWindow(listOf(NativeAdSlot("slot", testNativePlacement())))
+        session.updateWindow(window)
+        session.deactivate()
+        session.updateWindow(window)
+
+        manager.configure(NativeAdMemoryPolicy())
+        runCurrent()
+
+        assertTrue(session.state.value.active)
+        assertEquals("ad-0", session.adInfo.value["slot"]?.responseInfo?.responseId)
+    }
+
+    /** Every call is written twice, for a dormant and for a live session; this keeps the two in step. */
+    @Test
+    fun `calls made before configure leave a session as they leave a live one`() = runTest {
+        val window = NativeAdWindow(listOf(NativeAdSlot("slot", testNativePlacement())))
+        val update: (NativeAdSession) -> Unit = { it.updateWindow(window) }
+        val empty: (NativeAdSession) -> Unit = { it.updateWindow(NativeAdWindow(emptyList())) }
+        val deactivate: (NativeAdSession) -> Unit = { it.deactivate() }
+        val close: (NativeAdSession) -> Unit = { it.close() }
+        val sequences = mapOf(
+            "opened" to listOf(update),
+            "left" to listOf(update, deactivate),
+            "left and reopened" to listOf(update, deactivate, update),
+            "left, reopened and left" to listOf(update, deactivate, update, deactivate),
+            "emptied" to listOf(update, empty),
+            "left before a window" to listOf(deactivate),
+            "closed" to listOf(update, close),
+            "used after close" to listOf(update, close, update),
+        )
+
+        sequences.forEach { (name, calls) ->
+            fun outcome(session: NativeAdSession) = session.state.value to session.adInfo.value.keys
+
+            val live = NativeAdManagerImpl(NativeAdMemoryPolicy(), InfoNativePlatform(), scope = backgroundScope)
+            val liveSession = live.session("feed")
+            calls.forEach { it(liveSession) }
+            runCurrent()
+
+            val dormant = NativeAdManagerImpl<String>(policy = null, platform = InfoNativePlatform(), scope = backgroundScope)
+            val dormantSession = dormant.session("feed")
+            calls.forEach { it(dormantSession) }
+            dormant.configure(NativeAdMemoryPolicy())
+            runCurrent()
+
+            assertEquals(outcome(liveSession), outcome(dormantSession), name)
+        }
+    }
+
+    @Test
+    fun `closing a replaced dormant session again leaves its replacement alone`() = runTest {
+        val manager = NativeAdManagerImpl<String>(policy = null, platform = InfoNativePlatform(), scope = backgroundScope)
+        val stale = manager.session("feed")
+        stale.close()
+        val replacement = manager.session("feed")
+        stale.close()
+        replacement.updateWindow(NativeAdWindow(listOf(NativeAdSlot("slot", testNativePlacement()))))
+
+        manager.configure(NativeAdMemoryPolicy())
+        runCurrent()
+
+        assertEquals("ad-0", replacement.adInfo.value["slot"]?.responseInfo?.responseId)
+    }
+
+    @Test
     fun `acquireRender on a dormant session returns null`() {
         val manager = NativeAdManagerImpl<String>(policy = null, platform = EmptyNativePlatform)
         val session = manager.session("feed")
