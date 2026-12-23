@@ -27,7 +27,7 @@ According to Google's official iOS data disclosure documentation, the Google Mob
 | **Identifiers** | Device ID (IDFA / IDFV), User ID | Third-Party Advertising, Analytics, Fraud Prevention and Security |
 | **Usage Data** | Product Interaction (ad impressions, clicks, video views) | Third-Party Advertising, Analytics |
 | **Diagnostics** | Crash Data, Performance Data (load latency, error logs) | Analytics, Fraud Prevention and Security |
-| **Location** | Coarse Location (derived from IP address) | Third-Party Advertising, Analytics |
+| **Location** | Coarse Location (derived from IP address; from GMA 13.12.0 also from the device, when your app has location permission) | Third-Party Advertising, Analytics |
 
 Whether this data is "Linked to the user" or "Used for tracking" in App Store Connect depends on your complete application binary, your App Tracking Transparency (ATT) implementation, and your mediation stack. Google does not provide definitive answers for these fields; you must evaluate them based on your app's specific architecture.
 

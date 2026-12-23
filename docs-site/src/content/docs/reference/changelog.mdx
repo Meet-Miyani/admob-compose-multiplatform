@@ -48,7 +48,7 @@ yet; the current release is still 2.9.0.
 
 ### Changed
 
-**Google Mobile Ads Next-Gen for Android: 1.4.0 -> 1.6.0.** This library's public API does not change, and the iOS SDKs are the same. Google's [release notes](https://developers.google.com/admob/android/next-gen/rel-notes) also list, up to 1.6.0:
+**Google Mobile Ads Next-Gen for Android: 1.4.0 -> 1.6.0.** This library's public API does not change. Google's [release notes](https://developers.google.com/admob/android/next-gen/rel-notes) also list, up to 1.6.0:
 
 - The reward callback of a rewarded or rewarded interstitial ad no longer arrives after the ad's dismissal callback.
 - Two crash fixes: an `IllegalStateException` from the `hsdp` dependency, and a startup crash in `WorkManagerInitializer` under R8 full mode.
@@ -56,7 +56,11 @@ yet; the current release is still 2.9.0.
 
 **New transitive dependencies.** 1.6.0 adds `play-services-location`, `play-services-base` and `androidx.javascriptengine`, and moves Cronet from 143 to 500 (`cronet` instead of `cronet-fallback`). It contains code that reads the coarse location of an app that already holds a location permission. That code is off unless Google enables it remotely, and it adds no permission to your manifest. If your app requests location, see [Play Data safety](/privacy/play-data-safety/).
 
-**Mediation adapters:** use versions built for GMA Next-Gen 1.5.0 or newer.
+**Android mediation adapters:** use versions built for GMA Next-Gen 1.5.0 or newer.
+
+**Google Mobile Ads for iOS: bindings 13.9.0 -> 13.13.0.** UMP stays at 3.1.0, the latest. Your app gets the iOS SDK from Swift Package Manager, so with the documented "Up to Next Major" rule it may already use 13.13.0. Google's [release notes](https://developers.google.com/admob/ios/rel-notes) list crash fixes for banners inside a SwiftUI `UIViewRepresentable`, for dismissing video ads, and for video controls on mediated native ads.
+
+**iOS coarse location.** From 13.12.0, Google's SDK collects coarse location by default in an app that already has location permission. To turn it off, set `MobileAds.shared.requestConfiguration.coarseLocationCollectionEnabled = false` in Swift before ads start. See [App Store data disclosure](/privacy/app-store-data-disclosure/).
 
 ## 2.9.0
 

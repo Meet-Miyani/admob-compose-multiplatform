@@ -209,7 +209,7 @@ describe('Source-of-truth factual contracts', () => {
     expect(toml).toMatch(/^composeMultiplatform\s*=\s*"1\.12\.0"(?:\s*#.*)?$/m);
     expect(toml).toMatch(/^gmaNextGen\s*=\s*"1\.6\.0"(?:\s*#.*)?$/m);
     expect(toml).toMatch(/^gmaUmp\s*=\s*"4\.0\.0"(?:\s*#.*)?$/m);
-    expect(toml).toMatch(/^gmaIos\s*=\s*"13\.9\.0"(?:\s*#.*)?$/m);
+    expect(toml).toMatch(/^gmaIos\s*=\s*"13\.13\.0"(?:\s*#.*)?$/m);
     expect(toml).toMatch(/^gmaUmpIos\s*=\s*"3\.1\.0"(?:\s*#.*)?$/m);
   });
 
