@@ -532,18 +532,20 @@ Findings from the run:
 
 ## Run record — 2026-12-24, 2.9.0 candidate (Android device + iOS simulator)
 
-Two builds were used, both with Google test ad units and `VERSION_NAME` still 2.8.0:
+Three builds were used, all with Google test ad units:
 
 - **Master `09f7298a`** (#80, #81, #82 and #84 merged): the full Android pass below.
 - **`6f83d020`** on `release/2.9.0`: master plus the fix for native sessions used before
   `initialize()` finishes. Shorter Android pass: first run, an offline launch with the feed left
   and reopened, slow scroll and flings.
+- **`48c3cc13`**: `6f83d020` plus release notes and the bump to 2.9.0. Short iOS pass on the iPad simulator.
+  `./scripts/release-readiness.sh` gave `READINESS: PASS` on this commit, all nine sections.
 
 Devices:
 
 - **Android:** Samsung SM-S942B, Android 17, 1080×2340 at 450 dpi, font scale 1.0. Physical, over USB.
 - **iOS:** iPhone 18 Pro simulator, run on 2026-12-22 at `33a8971a`, which is the same tree as
-  `09f7298a`. `6f83d020` was not run on iOS.
+  `09f7298a`; iPad mini (A20 Pro) simulator on 2026-12-24 at `48c3cc13`. Both iOS 27.2.
 - **Evidence:** the showcase's `ad_events` table copied from the phone, the Inspector, screenshots
   and view dumps.
 - **Stability:** no crash or fatal exception.
@@ -574,14 +576,25 @@ Checks specific to this release:
   by it; the unit tests cover it.
 - **`6f83d020`.** The feed left and reopened during an offline launch still requested its ads. The
   run does not prove that the calls landed before `initialize()` finished; the unit tests cover that.
+- **iPad mini at `48c3cc13`.** First run, slow scroll, three flings, then a relaunch with the feed left and
+  reopened straight away. Five feed loads, one at a time, two impressions, no failure. A slot still empty when
+  a fling stopped was filled moments later. After the relaunch the feed loaded its ad without a scroll.
 
 Not run: rows 1, 2, 4, 13, 14 and 15 on either platform (no EEA consent form was shown, no slow
-mediation adapter), `minSdk` (API 26), a physical iPhone, and iPad.
+mediation adapter), `minSdk` (API 26), and a physical iPhone.
 
-**Sign-off for 2.9.0: pending the release owner.**
+**Sign-off for 2.9.0:**
 
     Release version: 2.9.0
-    Certified by:
-    Date:
-    Devices used:
+    Certified by: Meet Miyani
+    Date: 2026-12-24
+    Devices used: Samsung SM-S942B, Android 17 (physical); iOS simulators iPhone 18 Pro and
+      iPad mini (A20 Pro), iOS 27.2. Release candidate: 48c3cc13.
     Deviations or known issues:
+      - No physical iPhone. The simulators were accepted for this release, as for 2.8.0.
+      - No minSdk (API 26) pass.
+      - The full Android pass ran on master 09f7298a. The later native session fix (6f83d020) had a
+        shorter Android pass and a short iOS pass.
+      - Rows 1, 2, 4 and 13-15 not run: consent and initialization are unchanged since 2.8.0.
+      - iOS ran only rows 9 (native), 11 and 12, plus the feed checks above.
+      - Partial: row 17 on Android (no TalkBack, banner refresh or layout comparison with 2.8.0).
