@@ -647,11 +647,15 @@ showcase only. The library code is the same in both. `./scripts/release-readines
 `READINESS: PASS` on both commits, and the same commands as section 9 (docs) passed on `a0974302`; the docs site
 has not changed since.
 
-- **Android:** OnePlus 7 (GM1901), Android 9, 1080×2340 at 420 dpi, font scale 1.0. Physical, over USB. The first
-  device run of this library on GMA Next-Gen 1.6.0, which came in with 2.9.1.
+- **Android:** OnePlus 7 (GM1901), Android 9, 1080×2340 at 420 dpi, font scale 1.0. Physical, over USB. Two runs, the
+  first of this library on a device with GMA Next-Gen 1.6.0, which came in with 2.9.1:
+  - **Consumer app**, on local packages of `83a9d6fb`, in an R8-shrunk release-type build with Google test ads.
+  - **Showcase**, the debug build of `844f9a31`. The table below is this run.
 - **iOS:** iPhone simulator. The app that ran is a consumer app, not the showcase, on local packages of
   `83a9d6fb`, which has the same library code. Google test ads.
-- **Evidence:** the showcase's `ad_events` table, logcat and screenshots; the consumer app's log.
+- **Evidence:** the showcase's `ad_events` table, logcat and screenshots; the consumer app's log. That log
+  holds only the app's and this library's own lines, so it cannot show a crash or the ad validator. A result marked
+  *observed* is the tester's report, not the log.
 - **Stability:** one crash, in the showcase and not in the library. Leaving any full-screen route called
   `SnapshotStateList.removeLast()`, which exists only from Android 15. Fixed in `844f9a31`; no crash after it.
   The compiled library has no such call.
@@ -678,6 +682,11 @@ sticky-header buttons added, differed only in `NativeAdViewportBinding.kt`:
 | Then refresh with new slot keys | next slot stays `Empty` | next slot `Loading` at once, filled in about 1 s |
 | Sticky header pinned, scroll back up | slot above never requested | slot above `Loading`, then filled |
 
+- **Android, consumer app.** Three refreshes at the top of the feed: one filled the next slot from spare ads, two
+  went to `Loading` and were filled. Native, rewarded and app-open ads recorded `Loaded` and `Impression`, with one
+  `RewardEarned`. Four of four mediation adapters (Google, Liftoff, Meta, InMobi) were ready on every launch. More
+  than 70 drags and swipes on native and rewarded ads, and one click: no crash, *observed*. Ad validator: no
+  issues, *observed*.
 - **iOS, consumer app.** Scroll down, return to the top, pull to refresh: the first and the next slot both filled at
   once from spare ads. After a second refresh, with one spare left, the next slot loaded before any scroll.
 - **The tests catch the bug.** With 2.9.1's `NativeAdViewportBinding.kt` put back, 9 of the new tests fail.
@@ -687,8 +696,8 @@ sticky-header buttons added, differed only in `NativeAdViewportBinding.kt`:
     Release version: 2.9.2
     Certified by: Meet Miyani
     Date: 2026-12-24
-    Devices used: OnePlus 7, Android 9 (physical); iOS simulator (iPhone), consumer app on 83a9d6fb.
-      Release candidate: a0974302.
+    Devices used: OnePlus 7, Android 9 (physical), showcase and consumer app; iOS simulator (iPhone),
+      consumer app on 83a9d6fb. Release candidate: a0974302.
     Deviations or known issues:
       - No physical iPhone, and no run on a current Android version or at minSdk (API 26).
       - The sticky header fix has not been seen running on iOS.
