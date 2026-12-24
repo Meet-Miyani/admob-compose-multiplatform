@@ -632,8 +632,8 @@ Checked for Android without a device:
 **Sign-off for 2.9.1:**
 
     Release version: 2.9.1
-    Certified by:
-    Date:
+    Certified by: Meet Miyani
+    Date: 2026-12-24
     Devices used: iOS simulator iPhone 18 Pro, iOS 27.2. Release candidate: 568edc56.
     Deviations or known issues:
       - No Android run, on a device or an emulator, for a release that changes the Android ads SDK.
