@@ -36,7 +36,8 @@ class ShowcaseNavigationState internal constructor(
 
     fun pop(): Boolean {
         if (outerStack.size > 1) {
-            outerStack.removeLast()
+            // Not removeLast(): it compiles to java.util.List.removeLast(), which Android has only from API 35.
+            outerStack.removeAt(outerStack.lastIndex)
             return true
         }
         return false
