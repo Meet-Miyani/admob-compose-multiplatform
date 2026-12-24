@@ -64,7 +64,7 @@ All six formats, on both platforms, from one API. Select a format to open its gu
 **1. Add the dependency** to `commonMain`:
 
 ```kotlin
-implementation("dev.avinya.ads:admob-cmp:2.9.0")
+implementation("dev.avinya.ads:admob-cmp:2.9.1")
 ```
 
 **2. Configure each platform.** Google's SDKs need an app ID on both, and iOS also needs two Swift packages.
@@ -119,7 +119,7 @@ A Kotlin/Native test executable has no Xcode to resolve the Swift packages for i
 
 ```kotlin
 plugins {
-    id("dev.avinya.ads.admob-cmp") version "2.9.0"
+    id("dev.avinya.ads.admob-cmp") version "2.9.1"
 }
 ```
 
@@ -257,13 +257,13 @@ NativeAdView(session = session, slotKey = "after-article-3", placement = nativeP
 
 | admob-cmp | Kotlin | Compose Multiplatform | Android `minSdk` | iOS deployment target |
 |---|---|---|---|---|
-| 2.9.0 | 2.4.20 | 1.12.0 | 26 | 15.0 |
+| 2.9.1 | 2.4.20 | 1.12.0 | 26 | 15.0 |
 
-Underlying Google SDKs bound by 2.9.0:
+Underlying Google SDKs bound by 2.9.1:
 
 | Google Mobile Ads, Android (Next-Gen) | Google Mobile Ads, iOS | User Messaging Platform, Android | User Messaging Platform, iOS |
 |---|---|---|---|
-| 1.4.0 | 13.9.0 | 4.0.0 | 3.1.0 |
+| 1.6.0 | 13.13.0 | 4.0.0 | 3.1.0 |
 
 <details>
 <summary><strong>Earlier releases</strong></summary>

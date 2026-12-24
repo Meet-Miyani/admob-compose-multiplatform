@@ -74,7 +74,7 @@ Because Google Play Data safety declarations reflect the entire application bina
 
 - [ ] **Mediation adapters**: Have you checked the specific data safety disclosures for each mediation partner (e.g. Meta Audience Network, AppLovin, Unity Ads)? Additional adapters often collect extra device identifiers or user data.
 - [ ] **Custom analytics and backend logging**: Does your application send ad revenue events (`onPaidEvent`) or diagnostic details to your own backend server or third-party analytics services?
-- [ ] **Location services**: Does your app request precise location permissions (`ACCESS_FINE_LOCATION`)? While GMA derives coarse location from IP address, custom app logic requesting fine location requires separate Play form declarations.
+- [ ] **Location services**: Does your app request precise location permissions (`ACCESS_FINE_LOCATION`)? While GMA derives coarse location from IP address, custom app logic requesting fine location requires separate Play form declarations. GMA Next-Gen 1.6.0 also contains code that reads the device's coarse location when the app already holds a location permission; it is off unless Google enables it remotely, and 1.6.0 has no opt-out setting.
 - [ ] **Regional consent settings**: Are you using UMP consent forms to restrict data collection in applicable regions?
 
 ## Primary vendor references

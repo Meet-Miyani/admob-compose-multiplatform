@@ -598,3 +598,44 @@ mediation adapter), `minSdk` (API 26), and a physical iPhone.
       - Rows 1, 2, 4 and 13-15 not run: consent and initialization are unchanged since 2.8.0.
       - iOS ran only rows 9 (native), 11 and 12, plus the feed checks above.
       - Partial: row 17 on Android (no TalkBack, banner refresh or layout comparison with 2.8.0).
+
+## Run record — 2026-12-24, 2.9.1 candidate (iOS simulator only)
+
+Build: **`568edc56`** on `fix/gma-next-gen-1-6-0`, the bump to 2.9.1. The app that ran is the one
+`./scripts/release-readiness.sh` built; the script gave `READINESS: PASS` on this commit, all nine sections.
+
+- **iOS:** iPhone 18 Pro simulator, iOS 27.2, linked with GMA iOS 13.13.0. Installed over the
+  2.9.0 showcase, with Google test ad units.
+- **Android:** not run on any device or emulator. No ad has been loaded through this library on GMA
+  Next-Gen 1.6.0.
+- **Evidence:** the showcase's `ad_events`, `policy_decisions` and `reward_grants` tables, and screenshots.
+- **Stability:** one process for the whole run, no crash report, no `LoadFailed`.
+
+**Scope.** Since 2.9.0 only the Google SDK versions change: GMA Next-Gen 1.4.0 -> 1.6.0 and GMA iOS
+13.9.0 -> 13.13.0. This library's own code is the same, except for one comment.
+
+| # | Scenario | Android | iOS sim | Evidence |
+|---|---|---|---|---|
+| 5 | Return to the app after 18 s | not run | PASS | The app-open ad showed on return and closed back to the same screen |
+| 9 | All six formats render | not run | PASS | Banner (adaptive, fixed, collapsible), native, interstitial, rewarded, rewarded interstitial and app-open each recorded `Loaded` and `Impression`; the collapsible banner opened large and collapsed on tap |
+| 10 | Reward exactly once | not run | PASS | One `RewardEarned` and one `reward_grants` row each for `lab_rewarded` and `lab_rewarded_interstitial`; balance 10, then 20 |
+| 11 | Native ad validator clean | not run | PASS | "No implementation issues found" in the feed |
+
+Checked for Android without a device:
+
+- Unit and Robolectric tests, detekt and the public API check pass against 1.6.0 (part of the readiness run).
+- The bytecode of 1.6.0 no longer recycles one `MotionEvent` twice, the cause of #83. The crash itself
+  was not reproduced on 1.4.0 or retested on 1.6.0.
+- GMA's background-show condition is unchanged, so `isForegroundForFullScreenAd` still matches it.
+- A minified release build of the demo succeeded. It was not run.
+
+**Sign-off for 2.9.1:**
+
+    Release version: 2.9.1
+    Certified by: Meet Miyani
+    Date: 2026-12-24
+    Devices used: iOS simulator iPhone 18 Pro, iOS 27.2. Release candidate: 568edc56.
+    Deviations or known issues:
+      - No Android run, on a device or an emulator, for a release that changes the Android ads SDK.
+      - No physical iPhone.
+      - All other rows not run.

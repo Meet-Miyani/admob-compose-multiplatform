@@ -12,11 +12,12 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 All published artifacts live under `dev.avinya.ads` on Maven Central:
 `admob-cmp`, `admob-cmp-core`, `admob-cmp-compose`, and the
 `dev.avinya.ads.admob-cmp.gradle.plugin` marker. The current
-release is **2.9.0**.
+release is **2.9.1**.
 
 | Version | Status | Highlights |
 |---|---|---|
-| 2.9.0 | Current | Native feeds load one slot at a time, the slot on screen first, and a failed request fails only its own slot; an arriving ad goes to the slot most likely to show it; native requests and ads discarded unseen are reported on `AdManager.loadTelemetry`; a native session left and reopened before `initialize()` finishes loads its ads |
+| 2.9.1 | Current | GMA Next-Gen 1.6.0 (Android), which fixes the `MotionEvent ... recycled twice!` crash after touching an ad, and GMA iOS 13.13.0; no public API change |
+| 2.9.0 | Superseded | Native feeds load one slot at a time, the slot on screen first, and a failed request fails only its own slot; an arriving ad goes to the slot most likely to show it; native requests and ads discarded unseen are reported on `AdManager.loadTelemetry`; a native session left and reopened before `initialize()` finishes loads its ads |
 | 2.8.0 | Superseded | iOS: a wrap-content call to action beside a weighted column keeps its own width, and a native ad resizes when the text size changes while it is on screen; Android and preview: text taller than a fixed-height call to action is centred; `preload()` deprecated in favour of `load()` |
 | 2.7.0 | Superseded | Faster ad startup: `Ready` waits at most five seconds for mediation adapters, one UMP request per launch, opt-in start from stored consent; app-open return and full-screen load telemetry; native `Loaded`/`LoadFailed` events and `NativeAdSession.adInfo`; a native feed no longer crashes after consent is withdrawn; an iOS `Fixed` banner keeps its own width |
 | 2.6.0 | Superseded | Android full-screen ads shown on a return to the foreground are no longer refused as background shows; opt-in reuse of unshown native ads and opt-in app-open skip after an ad click; two native feed fixes that stop wasted ad requests |
@@ -36,6 +37,31 @@ release is **2.9.0**.
 
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
+
+## 2.9.1
+
+Updates the Google Mobile Ads SDK on both platforms. This library's own code, public API and
+toolchain are the same as 2.9.0's.
+
+### Fixed
+
+**Android: touching an ad no longer crashes the app with `MotionEvent ... recycled twice!`** ([#83](https://github.com/Meet-Miyani/admob-compose-multiplatform/issues/83)). Google Mobile Ads Next-Gen 1.3.1 and 1.4.0 returned the same touch event to Android's shared pool twice, so a later touch anywhere in the app could crash, with no app code in the stack trace. Most reports came from Samsung devices. Google fixed it in 1.5.0. The crash is in Google's SDK, so every release of this library that bound an affected version has it, 2.9.0 included.
+
+### Changed
+
+**Google Mobile Ads Next-Gen for Android: 1.4.0 -> 1.6.0.** Google's [release notes](https://developers.google.com/admob/android/next-gen/rel-notes) also list, up to 1.6.0:
+
+- The reward callback of a rewarded or rewarded interstitial ad no longer arrives after the ad's dismissal callback.
+- Two crash fixes: an `IllegalStateException` from the `hsdp` dependency, and a startup crash in `WorkManagerInitializer` under R8 full mode.
+- Third-party SDKs now receive the `Activity` when a mediated full-screen ad is shown.
+
+**New transitive dependencies.** 1.6.0 adds `play-services-location`, `play-services-base` and `androidx.javascriptengine`, and moves Cronet from 143 to 500 (`cronet` instead of `cronet-fallback`). It contains code that reads the coarse location of an app that already holds a location permission. That code is off unless Google enables it remotely, and it adds no permission to your manifest. If your app requests location, see [Play Data safety](/privacy/play-data-safety/).
+
+**Android mediation adapters:** use versions built for GMA Next-Gen 1.5.0 or newer.
+
+**Google Mobile Ads for iOS: bindings 13.9.0 -> 13.13.0.** UMP stays at 3.1.0, the latest. Your app gets the iOS SDK from Swift Package Manager, so with the documented "Up to Next Major" rule it may already use 13.13.0. Google's [release notes](https://developers.google.com/admob/ios/rel-notes) list crash fixes for banners inside a SwiftUI `UIViewRepresentable`, for dismissing video ads, and for video controls on mediated native ads.
+
+**iOS coarse location.** From 13.12.0, Google's SDK collects coarse location by default in an app that already has location permission. To turn it off, set `MobileAds.shared.requestConfiguration.coarseLocationCollectionEnabled = false` in Swift before ads start. See [App Store data disclosure](/privacy/app-store-data-disclosure/).
 
 ## 2.9.0
 

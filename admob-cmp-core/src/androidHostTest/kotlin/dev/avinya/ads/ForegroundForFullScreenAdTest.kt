@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Mirrors GMA Next-Gen 1.4.0's own background check (ads_mobile_sdk.t.a). */
+/** Mirrors GMA Next-Gen 1.6.0's own background check (ads_mobile_sdk.v.a). */
 class ForegroundForFullScreenAdTest {
 
     @Test
