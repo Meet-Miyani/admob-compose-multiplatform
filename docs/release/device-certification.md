@@ -639,3 +639,45 @@ Checked for Android without a device:
       - No Android run, on a device or an emulator, for a release that changes the Android ads SDK.
       - No physical iPhone.
       - All other rows not run.
+
+## Run record — 2026-12-24, 2.9.2 candidate (iOS simulator only)
+
+Build: **`a0974302`** on `claude/feed-start-next-ad-82ee46`, the bump to 2.9.2.
+`./scripts/release-readiness.sh --skip-docs` gave `READINESS: PASS` on this commit for sections 1 to 8, and the
+same commands as section 9 (docs) passed beside it.
+
+- **iOS:** iPhone simulator. The app that ran is a consumer app, not the showcase, on local packages of
+  `83a9d6fb`: the same library code as `a0974302`, before the release notes and the bump. Google test ads.
+- **Android:** not run on any device or emulator. No ad has been loaded through this library on GMA
+  Next-Gen 1.6.0, which came in with 2.9.1.
+- **Evidence:** the consumer app's log of slot states and ad events.
+
+**Scope.** Since 2.9.1 one library file changes behaviour, `NativeAdViewportBinding.kt`: which slots of a
+native feed count as ahead of the viewport. The bound Google SDKs, consent, the renderers and full-screen
+presentation are untouched.
+
+| # | Scenario | Android | iOS sim | Evidence |
+|---|---|---|---|---|
+| 9 | All six formats render | not run | native only | Feed ads recorded `Loaded` and `Impression` |
+
+Checks specific to this release:
+
+- **Next slot at the start of a feed.** Scroll down, return to the top, pull to refresh: the first and the next
+  slot both filled at once from spare ads. On 2.9.1 the next slot stayed `Empty`. After a second refresh, with
+  one spare ad left, the next slot went to `Loading` at the top and was filled before any scroll.
+- **Sticky header.** Not run in an app. Covered by unit tests and by a Robolectric test of what a real
+  `LazyColumn` with a pinned header reports.
+- **The tests catch the bug.** With 2.9.1's `NativeAdViewportBinding.kt` put back, 9 of the new tests fail.
+
+**Sign-off for 2.9.2:**
+
+    Release version: 2.9.2
+    Certified by:
+    Date:
+    Devices used: iOS simulator (iPhone), consumer app on 83a9d6fb. Release candidate: a0974302.
+    Deviations or known issues:
+      - No Android run, on a device or an emulator. The Android ads SDK bound since 2.9.1 has not
+        been run either.
+      - No physical iPhone.
+      - The sticky header fix has not been seen in a running app.
+      - All other rows not run.
