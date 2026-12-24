@@ -102,8 +102,8 @@ export interface LandingMeta {
 }
 
 export const landingMeta: LandingMeta = {
-  mavenCoordinate: 'dev.avinya.ads:admob-cmp:2.9.1',
-  gradlePlugin: 'dev.avinya.ads.admob-cmp:2.9.1',
+  mavenCoordinate: 'dev.avinya.ads:admob-cmp:2.9.2',
+  gradlePlugin: 'dev.avinya.ads.admob-cmp:2.9.2',
   kotlinVersion: '2.4.20',
   composeMultiplatformVersion: '1.12.0',
   androidMinSdk: 26,
