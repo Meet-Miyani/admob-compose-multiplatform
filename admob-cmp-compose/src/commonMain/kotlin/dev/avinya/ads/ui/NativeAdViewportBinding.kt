@@ -23,16 +23,16 @@ private const val viewportScanBudget = 128
  *    depends on whether Compose memoized it, which depends on the stability of whatever the
  *    host captured, which is not something this SDK gets to assume.
  *
- * [forward] and [backward] are deliberately unlabelled. Scroll direction decides which of them
- * is the prefetch band and which is the retain band, but not which indexes they cover, so the
- * scan does not need to know it — see [nativeAdWindowForViewport].
+ * [forward] and [backward] are deliberately unlabelled. Scroll direction, and whether a slot is
+ * left before the viewport, decide which slots are the prefetch band and which the retain band,
+ * but not which indexes are scanned — see [nativeAdWindowForViewport].
  */
 internal data class ResolvedNativeAdViewport(
     /** Slots on screen, in measured item order. */
     val visible: List<NativeAdSlot>,
     /** Slots found scanning up from the last visible index. */
     val forward: List<NativeAdSlot>,
-    /** Slots found scanning down from the first visible index. */
+    /** Slots found scanning down from the first row on screen, a pinned header aside. */
     val backward: List<NativeAdSlot>,
     val itemCount: Int,
     /** False while a LazyList has not laid out yet; distinct from an item count of zero. */
@@ -69,10 +69,16 @@ internal fun resolveNativeAdViewport(
         .filter { it in 0 until itemCount }
         .mapNotNull(slotAt)
 
+    // A pinned sticky header is reported under its own index, far before the rows on screen, so the
+    // first row is where the unbroken run up to the last one starts, not the lowest index.
+    val lastMeasured = visibleIndexes.max()
+    var firstMeasured = lastMeasured
+    while (firstMeasured - 1 in visibleIndexes) firstMeasured--
+
     // During a Paging shrink Compose can briefly report the prior measured indexes. Clamp the
     // scan anchors to the new range, but never call slotAt for those stale indexes.
-    val firstVisible = visibleIndexes.min().coerceIn(0, itemCount - 1)
-    val lastVisible = visibleIndexes.max().coerceIn(0, itemCount - 1)
+    val firstVisible = firstMeasured.coerceIn(0, itemCount - 1)
+    val lastVisible = lastMeasured.coerceIn(0, itemCount - 1)
 
     // Both bands are resolved to the larger of the two budgets because direction is not known
     // here and either band may end up playing either role. `scan` still stops at the first
@@ -124,11 +130,17 @@ internal fun nativeAdWindowForViewport(
     if (resolved.itemCount <= 0) return NativeAdWindow(visible = emptyList())
     if (!resolved.measured) return null
 
-    // Scrolling forward, the band above the viewport is the prefetch; scrolling back it is the
+    // Scrolling forward, the slots after the viewport are the prefetch; scrolling back they are the
     // retention. The index ranges are the same either way, so only the labels swap here.
     val scrollingForward = direction == NativeAdScrollDirection.Forward
-    val ahead = (if (scrollingForward) resolved.forward else resolved.backward).take(policy.prefetchAhead)
-    val behind = (if (scrollingForward) resolved.backward else resolved.forward).take(policy.retainBehind)
+    val onward = if (scrollingForward) resolved.forward else resolved.backward
+    val passed = (if (scrollingForward) resolved.backward else resolved.forward).take(policy.retainBehind)
+    // Scrolled back with no slot found before the viewport, the next slot to come into view is one
+    // after it. Only the label changes, so no ad leaves the window. The other end is left alone: the
+    // end of a paged feed is usually about to grow.
+    val nothingBefore = !scrollingForward && onward.isEmpty()
+    val ahead = (if (nothingBefore) passed else onward).take(policy.prefetchAhead)
+    val behind = if (nothingBefore) passed.drop(policy.prefetchAhead) else passed
 
     val placementsByKey = mutableMapOf<String, AdPlacement>()
     fun unique(slots: List<NativeAdSlot>, remaining: Int): List<NativeAdSlot> = buildList {

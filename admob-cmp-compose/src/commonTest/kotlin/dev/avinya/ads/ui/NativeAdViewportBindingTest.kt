@@ -44,6 +44,112 @@ class NativeAdViewportBindingTest {
     }
 
     @Test
+    fun `reverse viewport with no slot before it prefetches the next slot after it`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(1, 2),
+            itemCount = 12,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(),
+            slotAt = slotsAt(5, 9),
+        )
+
+        assertEquals(emptyList(), window.visible.keys())
+        assertEquals(listOf("ad-5"), window.prefetchAhead.keys())
+        assertEquals(emptyList(), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `reverse viewport at the start keeps the slots prefetch has no room for`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(0, 1),
+            itemCount = 12,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(maxRetainedAds = 4, retainBehind = 2, prefetchAhead = 1),
+            slotAt = slotsAt(0, 5, 9),
+        )
+
+        assertEquals(listOf("ad-0"), window.visible.keys())
+        assertEquals(listOf("ad-5"), window.prefetchAhead.keys())
+        assertEquals(listOf("ad-9"), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `reverse viewport at the start prefetches no more slots than retention holds`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(0, 1),
+            itemCount = 12,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(maxRetainedAds = 5, retainBehind = 1, prefetchAhead = 3),
+            slotAt = slotsAt(0, 3, 6, 9),
+        )
+
+        assertEquals(listOf("ad-0"), window.visible.keys())
+        assertEquals(listOf("ad-3"), window.prefetchAhead.keys())
+        assertEquals(emptyList(), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `reverse viewport at the start prefetches nothing without a retain band`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(0, 1),
+            itemCount = 12,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(maxRetainedAds = 3, retainBehind = 0, prefetchAhead = 1),
+            slotAt = slotsAt(0, 5),
+        )
+
+        assertEquals(listOf("ad-0"), window.visible.keys())
+        assertEquals(emptyList(), window.prefetchAhead.keys())
+        assertEquals(emptyList(), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `reverse viewport at the start prefetches nothing without a prefetch band`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(0, 1),
+            itemCount = 12,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(maxRetainedAds = 3, retainBehind = 1, prefetchAhead = 0),
+            slotAt = slotsAt(0, 5),
+        )
+
+        assertEquals(listOf("ad-0"), window.visible.keys())
+        assertEquals(emptyList(), window.prefetchAhead.keys())
+        assertEquals(listOf("ad-5"), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `a pinned header does not hide the slots between it and the rows on screen`() {
+        // Compose reports a pinned sticky header under its own index, here 0, beside rows 36 to 39.
+        val window = measuredViewport(
+            visibleIndexes = listOf(0, 36, 37, 38, 39),
+            itemCount = 100,
+            direction = NativeAdScrollDirection.Reverse,
+            policy = NativeAdSessionPolicy(),
+            slotAt = slotsAt(34, 39, 44),
+        )
+
+        assertEquals(listOf("ad-39"), window.visible.keys())
+        assertEquals(listOf("ad-34"), window.prefetchAhead.keys())
+        assertEquals(listOf("ad-44"), window.retainBehind.keys())
+    }
+
+    @Test
+    fun `forward viewport with no slot after it keeps the slots before it behind`() {
+        val window = measuredViewport(
+            visibleIndexes = listOf(8, 9),
+            itemCount = 10,
+            direction = NativeAdScrollDirection.Forward,
+            policy = NativeAdSessionPolicy(),
+            slotAt = slotsAt(2, 5, 8),
+        )
+
+        assertEquals(listOf("ad-8"), window.visible.keys())
+        assertEquals(emptyList(), window.prefetchAhead.keys())
+        assertEquals(listOf("ad-5"), window.retainBehind.keys())
+    }
+
+    @Test
     fun `multiple visible ads preserve lazy list order and consume retention budget first`() {
         val window = measuredViewport(
             visibleIndexes = listOf(2, 4, 6),

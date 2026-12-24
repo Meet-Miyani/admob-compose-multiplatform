@@ -38,6 +38,19 @@ release is **2.9.1**.
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
 
+## Unreleased
+
+Merged to `master` and not yet published. Nothing below resolves from Maven Central
+yet; the current release is still 2.9.1.
+
+### Fixed
+
+**A native feed loads the next ad again after the user scrolls back to the start.** `rememberNativeAdFeedSession` keeps its scroll direction until the feed has moved a full row the other way, so after a scroll back to the start every slot below still counted as behind the viewport. 2.9.0 stopped requesting slots behind the viewport, so after a pull-to-refresh or a jump to the start only the ad on screen loaded, and the next slot stayed `Empty` until it came on screen or the feed had moved a full row down. When the user has scrolled back and no ad slot is left above the viewport, the slots `retainBehind` keeps below it now count as ahead, up to `prefetchAhead` of them, and are requested. The window holds the same slots as before, so no loaded ad leaves it, and no more slots are requested there than in 2.8.0. With `retainBehind = 0` nothing is kept below, so the next slot still waits, as in 2.8.0. Present since 2.9.0.
+
+**A native feed with a sticky header keeps and prefetches the slots above the viewport.** Compose reports a pinned header under its own index, and the feed session took the lowest reported index for the first row on screen. While a header was pinned, it looked for slots above the header instead of above the rows on screen: an ad that had just scrolled off the top was dropped instead of kept by `retainBehind`, and scrolling back up did not prefetch the next ad above. Both bands now start at the rows on screen. Lists and grids without a sticky header are unaffected. Present since 2.0.0.
+
+No public API changed.
+
 ## 2.9.1
 
 Updates the Google Mobile Ads SDK on both platforms. This library's own code, public API and
