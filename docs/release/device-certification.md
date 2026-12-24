@@ -639,3 +639,67 @@ Checked for Android without a device:
       - No Android run, on a device or an emulator, for a release that changes the Android ads SDK.
       - No physical iPhone.
       - All other rows not run.
+
+## Run record — 2026-12-24, 2.9.2 candidate
+
+Build: **`a0974302`** on `claude/feed-start-next-ad-82ee46`, the bump to 2.9.2, plus **`844f9a31`**, a fix to the
+showcase only. The library code is the same in both. `./scripts/release-readiness.sh --skip-docs` gave
+`READINESS: PASS` on both commits, and the same commands as section 9 (docs) passed on `a0974302`; the docs site
+has not changed since.
+
+- **Android:** OnePlus 7 (GM1901), Android 9, 1080×2340 at 420 dpi, font scale 1.0. Physical, over USB. Two runs, the
+  first of this library on a device with GMA Next-Gen 1.6.0, which came in with 2.9.1:
+  - **Consumer app**, on local packages of `83a9d6fb`, in an R8-shrunk release-type build with Google test ads.
+  - **Showcase**, the debug build of `844f9a31`. The table below is this run.
+- **iOS:** iPhone simulator. The app that ran is a consumer app, not the showcase, on local packages of
+  `83a9d6fb`, which has the same library code. Google test ads.
+- **Evidence:** the showcase's `ad_events` table, logcat and screenshots; the consumer app's log. That log
+  holds only the app's and this library's own lines, so it cannot show a crash or the ad validator. A result marked
+  *observed* is the tester's report, not the log.
+- **Stability:** one crash, in the showcase and not in the library. Leaving any full-screen route called
+  `SnapshotStateList.removeLast()`, which exists only from Android 15. Fixed in `844f9a31`; no crash after it.
+  The compiled library has no such call.
+
+**Scope.** Since 2.9.1 one library file changes behaviour, `NativeAdViewportBinding.kt`: which slots of a
+native feed count as ahead of the viewport. The bound Google SDKs, consent, the renderers and full-screen
+presentation are untouched.
+
+| # | Scenario | Android device | iOS sim | Evidence |
+|---|---|---|---|---|
+| 5 | Background/foreground during a load | PASS | not run | Fling, HOME, relaunch: loads carried on, same PID |
+| 6 | Background/foreground with a full-screen ad showing | PASS | not run | The interstitial was still showing on return |
+| 9 | All six formats render | PASS | native only | Banner (adaptive, fixed, collapsible), interstitial, rewarded, rewarded interstitial, app-open and native each recorded `Loaded` and `Impression` |
+| 10 | Reward exactly once | PASS | not run | One `RewardEarned` each for `lab_rewarded` and `lab_rewarded_interstitial`; 2 grants, balance 20 |
+| 11 | Native ad validator clean | PASS | not run | "No implementation issues found" in the feed |
+| 17 | Touch a banner and a native ad | PARTIAL | n/a | Drags across the banners and from the native media view: no crash, no `recycled twice`. Click, TalkBack, refresh and layout comparison not run |
+
+Checks specific to this release. On Android, two throwaway builds of the showcase, with refresh, jump and
+sticky-header buttons added, differed only in `NativeAdViewportBinding.kt`:
+
+| Step | 2.9.1 code | 2.9.2 code |
+|---|---|---|
+| Scroll down, jump to the top | next slot stays `Empty` | next slot `Loading` at once, filled in about 1 s |
+| Then refresh with new slot keys | next slot stays `Empty` | next slot `Loading` at once, filled in about 1 s |
+| Sticky header pinned, scroll back up | slot above never requested | slot above `Loading`, then filled |
+
+- **Android, consumer app.** Three refreshes at the top of the feed: one filled the next slot from spare ads, two
+  went to `Loading` and were filled. Native, rewarded and app-open ads recorded `Loaded` and `Impression`, with one
+  `RewardEarned`. Four of four mediation adapters (Google, Liftoff, Meta, InMobi) were ready on every launch. More
+  than 70 drags and swipes on native and rewarded ads, and one click: no crash, *observed*. Ad validator: no
+  issues, *observed*.
+- **iOS, consumer app.** Scroll down, return to the top, pull to refresh: the first and the next slot both filled at
+  once from spare ads. After a second refresh, with one spare left, the next slot loaded before any scroll.
+- **The tests catch the bug.** With 2.9.1's `NativeAdViewportBinding.kt` put back, 9 of the new tests fail.
+
+**Sign-off for 2.9.2:**
+
+    Release version: 2.9.2
+    Certified by: Meet Miyani
+    Date: 2026-12-24
+    Devices used: OnePlus 7, Android 9 (physical), showcase and consumer app; iOS simulator (iPhone),
+      consumer app on 83a9d6fb. Release candidate: a0974302.
+    Deviations or known issues:
+      - No physical iPhone, and no run on a current Android version or at minSdk (API 26).
+      - The sticky header fix has not been seen running on iOS.
+      - iOS ran only the native feed.
+      - Rows 1-4, 7, 8 and 12-16 not run. Row 17 is partial.

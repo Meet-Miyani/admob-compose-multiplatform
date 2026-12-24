@@ -186,6 +186,10 @@ With `Sequential` batching, the default:
   N requests. A shallower `prefetchAhead` sends fewer.
 - **Slots behind the viewport are not requested.** They keep an ad they already have. One that
   never got an ad is requested when it comes back to the visible or prefetch band.
+- **At the start of a feed, the next slot is ahead.** Once the user has scrolled back and no ad slot
+  is left above the viewport, the slots `retainBehind` keeps below it count as prefetch, up to
+  `prefetchAhead` of them, and are requested. With `retainBehind = 0` none is kept there, so the next
+  slot is requested once it is on screen or the feed has moved a full row down.
 - **An arriving ad goes where it is most likely to be seen.** Its own slot takes it while that slot
   is still wanted and not behind the viewport. Otherwise it goes to the most urgent slot waiting
   with an equal `AdPlacement`. With no slot waiting, a slot behind the viewport keeps it, and an ad

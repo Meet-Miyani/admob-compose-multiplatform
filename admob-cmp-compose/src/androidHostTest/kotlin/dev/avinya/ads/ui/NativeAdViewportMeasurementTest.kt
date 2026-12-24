@@ -102,6 +102,24 @@ class NativeAdViewportMeasurementTest {
         assertEquals(state.firstVisibleItemScrollOffset, measurement.firstOffset)
     }
 
+    // Compose lists a pinned header among the visible items under its own index, far from the rows on
+    // screen. resolveNativeAdViewport relies on this shape to find the first row on screen.
+    @Test
+    fun `a list with a pinned header reports the header beside the rows on screen`() {
+        val state = LazyListState(firstVisibleItemIndex = 20)
+        controller.get().setContent {
+            LazyColumn(state = state, modifier = Modifier.width(200.dp).height(300.dp)) {
+                stickyHeader { Box(Modifier.fillMaxWidth().height(50.dp)) }
+                items(40) { Box(Modifier.fillMaxWidth().height(100.dp)) }
+            }
+        }
+        advanceFrames()
+
+        val measurement = state.nativeAdViewportMeasurement()
+        assertEquals(listOf(0, 20, 21, 22), measurement.indexes)
+        assertEquals(20, measurement.firstLine)
+    }
+
     @Test
     fun `a grid before its first layout reports no line`() {
         val state = LazyGridState(firstVisibleItemIndex = 10)

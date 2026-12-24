@@ -106,6 +106,11 @@ public data class NativeAdMemoryPolicy(
  * A slot behind the viewport keeps the ad it holds but is not loaded: an ad is requested only
  * for a slot that is on screen or ahead.
  *
+ * In a session from `rememberNativeAdFeedSession`, once the user has scrolled back and no slot is
+ * left before the viewport, the slots [retainBehind] keeps after it count as ahead, up to
+ * [prefetchAhead] of them. With [retainBehind] = 0 none is kept there, so the next slot is loaded
+ * once it is on screen or the feed has moved a full row forward.
+ *
  * [retainBehind] and [prefetchAhead] are non-negative viewport distances, not
  * counts. The session dedupes by slot key, so a viewport that reports the same
  * key in multiple bands still occupies a single slot.
