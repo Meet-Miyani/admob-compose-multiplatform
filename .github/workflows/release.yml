@@ -355,7 +355,7 @@ jobs:
           notes="$(printf '%s\n\n%s\n\n%s\n\n%s' \
             "AdMob CMP $version is an open-source Kotlin Multiplatform and Compose Multiplatform SDK for Google AdMob on Android and iOS." \
             "Install the Maven artifact \`dev.avinya.ads:admob-cmp:$version\`. It supports banner, interstitial, rewarded, rewarded interstitial, app-open, and native ads. See the [documentation](https://ads.avinya.dev/start/quickstart/) and [compatibility guide](https://ads.avinya.dev/reference/compatibility/)." \
-            "**Two Maven Central staging deployments were created and still require manual release in [Central Portal](https://central.sonatype.com/publishing/deployments):** one for the library, one for the Gradle plugin. Until both are released, this GitHub release refers to artifacts that are not yet publicly available." \
+            "**Maven Central availability:** each release is published to Maven Central manually, after this page is created, so the \`$version\` [library](https://central.sonatype.com/artifact/dev.avinya.ads/admob-cmp/$version) and [Gradle plugin](https://central.sonatype.com/artifact/dev.avinya.ads/admob-cmp-gradle-plugin/$version) may take a little while to resolve." \
             "## Changes")"
           gh release create "$version" \
             --title "AdMob CMP $version — Compose Multiplatform AdMob SDK" \

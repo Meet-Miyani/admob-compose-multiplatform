@@ -122,7 +122,8 @@ On merge to `master`, `release.yml`:
    **It runs no tests first.**
 3. Creates an annotated tag named exactly `<version>` (no `v` prefix).
 4. Cuts a GitHub release with auto-generated notes and a header line
-   pointing at the manual Central Portal step.
+   saying the artifacts may take a little while to resolve, worded to stay
+   true after the manual Central Portal step.
 
 In parallel, and independently of the release path, it regenerates the Dokka
 API reference (`api-reference`, macOS) and rebuilds and deploys the docs site
@@ -130,8 +131,8 @@ API reference (`api-reference`, macOS) and rebuilds and deploys the docs site
 
 **Manual step the pipeline does not do:** both staging deployments must be
 released manually in [Central Portal](https://central.sonatype.com/publishing/deployments)
-before the artifacts are publicly available. The pipeline's release notes
-and the `publish` job's summary both say this. `mavenCentralAutomaticPublishing`
+before the artifacts are publicly available. The `publish` job's summary
+says this. `mavenCentralAutomaticPublishing`
 stays `false` — Maven Central coordinates are immutable, so this last human
 step is deliberate.
 
