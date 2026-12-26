@@ -825,7 +825,7 @@ internal class IosNativeAdRenderer(
     /**
      * `adChoicesView` is typed `GADAdChoicesView`, and the header requires it be set *before*
      * `-setNativeAd:` for the overlay to render inside it — which it is, since registration happens
-     * later, from `IosNativeAdHostView.layoutSubviews`.
+     * later, from `IosNativeAdHostView.registerNativeAdOnce`.
      */
     private fun renderAdChoices(node: AdAssetNode.AdChoices): UIView {
         val adChoicesView = GADAdChoicesView()

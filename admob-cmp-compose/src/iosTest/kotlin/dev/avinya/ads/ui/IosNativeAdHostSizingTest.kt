@@ -6,6 +6,7 @@ import GoogleMobileAds.GADNativeAd
 import GoogleMobileAds.GADNativeAdView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.avinya.ads.nativead.layout.AdLayout
 import dev.avinya.ads.nativead.layout.AdModifier
 import dev.avinya.ads.nativead.layout.AdTextStyle
 import dev.avinya.ads.nativead.layout.adLayout
@@ -66,14 +67,18 @@ private fun feedShapedLayout() = adLayout {
 }
 
 /** Wires the host exactly as the `UIKitView` factory does. */
-private fun hostForTest(fillsHost: Boolean = false): IosNativeAdHostView {
+internal fun hostForTest(
+    fillsHost: Boolean = false,
+    layout: AdLayout = feedShapedLayout(),
+    nativeAd: GADNativeAd = GADNativeAd(),
+): IosNativeAdHostView {
     val nativeView = GADNativeAdView()
     nativeView.translatesAutoresizingMaskIntoConstraints = false
     val content = IosNativeAdRenderer(
-        nativeAd = GADNativeAd(),
+        nativeAd = nativeAd,
         nativeView = nativeView,
         density = Density(density = 3f),
-    ).render(feedShapedLayout().root)
+    ).render(layout.root)
     nativeView.addSubview(content)
     content.leadingAnchor.constraintEqualToAnchor(nativeView.leadingAnchor).active = true
     content.trailingAnchor.constraintEqualToAnchor(nativeView.trailingAnchor).active = true
@@ -82,7 +87,7 @@ private fun hostForTest(fillsHost: Boolean = false): IosNativeAdHostView {
         placementId = "test-native",
         nativeView = nativeView,
         content = content,
-        nativeAd = GADNativeAd(),
+        nativeAd = nativeAd,
         surfaceArgb = null,
         fillsHost = fillsHost,
     )

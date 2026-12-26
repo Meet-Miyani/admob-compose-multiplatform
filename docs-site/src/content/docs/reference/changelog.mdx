@@ -39,6 +39,19 @@ release is **2.9.2**.
 Release details and release assets for all versions are published on the
 [GitHub releases page](https://github.com/Meet-Miyani/admob-compose-multiplatform/releases).
 
+## Unreleased
+
+Merged to `master` and not yet published. Nothing below resolves from Maven Central
+yet; the current release is still 2.9.2.
+
+### Fixed
+
+**iOS: a native ad is registered once its view is in a window, not while it is being measured.** The SDK lays each ad out once off screen to measure its height, and that pass also set `GADNativeAdView.nativeAd`. Google and the mediated network were handed a view that was not in a window yet, and also views for ads that Compose prepared and never showed, such as a feed item it only prefetched. Registration now waits until the view is in a window and has been laid out there, and still happens once per view. This applies to every ad network. Present since 2.2.0.
+
+**iOS: the check that every asset is inside the ad view now runs on the ad as it is shown.** It ran in the same measuring pass, before assets inside rows, columns and boxes had their positions, so it missed those that end up outside the view. An ad that displays an asset outside its view, which AdMob does not allow, is now not registered, and the SDK logs which asset, as Android already does. An asset hidden because the ad does not supply it is ignored. If an iOS layout logs `Native ad not registered for placement`, correct the layout: that ad earns nothing until you do. Present since 2.2.0.
+
+No public API changed.
+
 ## 2.9.2
 
 Two fixes for native ads in feeds. The public API, the toolchain and the bound Google SDKs are
