@@ -221,6 +221,7 @@ internal class IosNativeAdHostView(
     private val fillsHost: Boolean,
 ) : UIView(frame = kotlinx.cinterop.cValue { }) {
     private var nativeAdRegistered = false
+    private var registrationPending = false
     private var containmentFailureReported = false
 
     /**
@@ -294,7 +295,18 @@ internal class IosNativeAdHostView(
     }
 
     /**
-     * Registration only. Sizing belongs to Compose.
+     * Asks for the layout pass that leads to registration. UIKit does not promise one here: this
+     * view keeps the size [measureHeight] gave it, and entering a window at an unchanged size may
+     * not lay it out. Registering from here instead would judge the measured size, because Compose
+     * inserts the view first and sets its frame afterwards.
+     */
+    override fun didMoveToWindow() {
+        super.didMoveToWindow()
+        if (window != null) setNeedsLayout()
+    }
+
+    /**
+     * Schedules registration only — see [scheduleRegistration]. Sizing belongs to Compose.
      *
      * This used to measure the content with `systemLayoutSizeFittingSize` and push the result back
      * as the interop view's height. That could not be made correct. `layoutSubviews` runs top-down,
@@ -305,15 +317,11 @@ internal class IosNativeAdHostView(
      * media on every step — the media itself never moving, since its height is pinned to the width
      * by an aspect ratio and cannot absorb the error.
      *
-     * Compose now measures this view's fitting size inside its own measure pass, which is the same
-     * contract `AndroidView` has always had on Android, and is why Android never showed the defect.
+     * The height is measured by [measureHeight] instead, never from inside a layout pass.
      */
     override fun layoutSubviews() {
         super.layoutSubviews()
-        val (width, height) = bounds.useContents { size.width to size.height }
-        if (!width.isFinite() || width <= 0.0) return
-        if (!height.isFinite() || height <= 0.0) return
-        registerNativeAdOnce()
+        scheduleRegistration()
     }
 
     /**
@@ -324,7 +332,8 @@ internal class IosNativeAdHostView(
      * **Not yet attached** — the first measurement, taken before Compose has the view: it is laid
      * out inside a throwaway container at the width it will really have, so every multi-line label
      * resolves its own wrap width before the fitting size is taken. Nothing else is laying the tree
-     * out there, so the answer is exact.
+     * out there, so the answer is exact. It runs [layoutSubviews] with no window, which must not
+     * register the ad.
      *
      * **Attached** — every later measurement: measured where it is. Moving it would be fatal.
      * `UIKitView` adds this view to its own host once and pins all four edges to it, and
@@ -418,11 +427,39 @@ internal class IosNativeAdHostView(
         }
     }
 
-    /** Binds the ad to its view exactly once, and only while every asset is inside the root. */
+    /**
+     * Registers one main-queue turn after a layout pass, once the whole tree has its new frames.
+     *
+     * Containment cannot be judged inside the pass. UIKit lays out parent-first, and calling
+     * `layoutIfNeeded` from within it does not settle the levels below, so the assets still hold
+     * the frames they were measured with. An ad shown shorter than it was measured then looks as
+     * if its media overflows, and with no further layout of this view it would never register.
+     */
+    private fun scheduleRegistration() {
+        if (nativeAdRegistered || registrationPending || window == null) return
+        registrationPending = true
+        dispatch_async(dispatch_get_main_queue()) {
+            registrationPending = false
+            registerNativeAdOnce()
+        }
+    }
+
+    /**
+     * Binds the ad to its view exactly once, and only while this view is in a window, has a size,
+     * and contains every asset.
+     *
+     * Setting `GADNativeAdView.nativeAd` hands this view to Google and the mediated network as the
+     * one the ad is rendered in, so having been laid out is not enough: a host is also laid out to
+     * be measured, and Compose may discard it before showing it.
+     *
+     * Leaving the window does not unbind: networks do not all accept a second registration.
+     */
     private fun registerNativeAdOnce() {
-        if (nativeAdRegistered) return
+        if (nativeAdRegistered || window == null) return
+        val (width, height) = bounds.useContents { size.width to size.height }
+        if (!width.isFinite() || width <= 0.0) return
+        if (!height.isFinite() || height <= 0.0) return
         layoutIfNeeded()
-        nativeView.layoutIfNeeded()
         val issues = registeredAssetContainmentIssues()
         if (issues.isNotEmpty()) {
             reportContainmentFailure(issues)
@@ -439,10 +476,10 @@ internal class IosNativeAdHostView(
      * policy violation — but the offending bounds were computed and then discarded, so a layout
      * regression presented as a permanently blank ad with nothing to diagnose it by.
      *
-     * Latched deliberately: [registerNativeAdOnce] runs on **every** layout pass until registration
-     * succeeds, so logging unconditionally would emit on every frame. Registration is still retried
-     * each pass, so a layout that later converges binds normally and the diagnostic stands as a
-     * record of why the first attempts were refused.
+     * Latched deliberately: [registerNativeAdOnce] tries after **every** layout pass in a window
+     * until registration succeeds, so logging unconditionally would emit on every frame.
+     * Registration is still retried each pass, so a layout that later converges binds normally and
+     * the diagnostic stands as a record of why the first attempts were refused.
      */
     private fun reportContainmentFailure(issues: List<String>) {
         if (containmentFailureReported) return
@@ -457,6 +494,10 @@ internal class IosNativeAdHostView(
 
     fun releaseHost() = hostRelease.release()
 
+    /**
+     * The displayed assets that fall outside the ad view. A hidden one is skipped: it is an asset
+     * the ad did not supply, and `UIStackView` parks a hidden child outside its own bounds.
+     */
     private fun registeredAssetContainmentIssues(): List<String> {
         val root = nativeView.bounds.toRectSnapshot()
         val assets = listOfNotNull(
@@ -471,7 +512,7 @@ internal class IosNativeAdHostView(
             nativeView.starRatingView?.let { "starRating" to it },
             nativeView.adChoicesView?.let { "adChoices" to it },
         )
-        return assets.mapNotNull { (name, asset) ->
+        return assets.filterNot { (_, asset) -> asset.hidden }.mapNotNull { (name, asset) ->
             val bounds = nativeView.convertRect(asset.bounds, fromView = asset).toRectSnapshot()
             "$name=$bounds root=$root".takeUnless { root.contains(bounds) }
         }
@@ -519,7 +560,7 @@ private class PreparedNativeAd(
     override fun onRemembered() = Unit
     // Releasing twice is harmless — `IosNativeHostRelease` is idempotent — and one of these two
     // always has to happen: a prepared ad that Compose abandons before the factory runs would
-    // otherwise keep its `GADNativeAdView` and the ad bound to it alive.
+    // otherwise keep its `GADNativeAdView` and the ad's media alive.
     override fun onForgotten() = host.releaseHost()
     override fun onAbandoned() = host.releaseHost()
 }
